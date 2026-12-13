@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#65bde9">
+  <title>Котосад — собери тройки</title>
+  <link rel="icon" href="/src/art/paw.svg">
+  <!-- platform -->
+</head>
+<body>
+  <div id="loading" role="status">Котосад<span>Собираем урожай…</span></div>
+  <main id="game" aria-label="Котосад" hidden>
+    <div class="top left">
+      <button id="shop" class="wallet" aria-label="Магазин"><span data-icon="coin"></span><b id="coins"></b><i>+</i></button>
+    </div>
+    <div class="top right">
+      <button class="round" id="sound" aria-label="Звук" data-icon="sound"></button>
+      <button class="round" id="settings" aria-label="Настройки" data-icon="gear"></button>
+    </div>
+    <button class="garden" id="map" aria-label="Уровни и задание дня"><span data-icon="map"></span><b>Мой сад</b></button>
+    <div class="play">
+      <button class="heading" id="heading" aria-label="Выбрать уровень">
+        <span class="title"><i data-icon="leaves"></i><strong id="level"></strong><i data-icon="leaves"></i></span>
+        <span class="meter"><i id="progress"></i><b id="score"></b><span data-icon="star"></span></span>
+      </button>
+      <div id="tip" aria-live="polite"></div>
+      <section id="stage" aria-label="Игровое поле">
+        <canvas aria-hidden="true"></canvas>
+        <div class="targets"></div>
+      </section>
+      <section id="tray" aria-label="Лоток"></section>
+      <div class="tools">
+        <button id="undo" data-tool="undo"><span class="tilebtn green" data-icon="undo"></span><b>Отмена</b></button>
+        <button id="shuffle" data-tool="shuffle"><span class="tilebtn blue" data-icon="shuffle"></span><b>Перемешать</b></button>
+        <button id="magic" data-tool="magic"><span class="tilebtn violet" data-icon="magic"></span><b>Волшебство</b></button>
+      </div>
+    </div>
+    <div id="effects" aria-hidden="true"></div>
+    <div id="toast" role="status"></div>
+  </main>
+  <dialog id="modal" aria-labelledby="modal-title"></dialog>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

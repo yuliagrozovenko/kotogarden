@@ -1,0 +1,160 @@
+import {chromium} from 'playwright-core'
+import {readFile,mkdir} from 'node:fs/promises'
+import {unzipSync} from 'fflate'
+import assert from 'node:assert/strict'
+import {start,deal,layout} from '../src/game.js'
+
+const browser=await chromium.launch({
+  executablePath:process.env.CHROMIUM || '/usr/bin/chromium',
+  args:['--enable-unsafe-swiftshader']
+})
+const errors=[]
+async function open(mode,{flat=false,viewport={width:1280,height:720},seed=null}={}) {
+  const page=await browser.newPage({viewport,hasTouch:true})
+  page.setDefaultTimeout(7500)
+  page.on('pageerror',e=>errors.push(mode+' '+e.message))
+  page.on('console',m=>{if(m.type()==='error')errors.push(mode+' '+m.text().slice(0,200))})
+  if (flat) await page.addInitScript(()=>{
+    const get=HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext=function(type,...args) {
+      return type==='webgl2'?null:get.call(this,type,...args)
+    }
+  })
+  if (seed) await page.addInitScript(s=>localStorage.setItem('kotogarden_v1:browser',JSON.stringify(s)),seed)
+  const offline=mode==='offline'
+  const zip=offline?{'index.html':await readFile('release/Kotogarden.html')}:unzipSync(await readFile('release/'+mode+'.zip'))
+  if (!offline) assert.ok('index.html' in zip)
+  if (mode==='vk') await page.addInitScript(()=>{
+    window.vkCalls=[]
+    window.addEventListener('message',e=>{
+      const {handler,params,type}=e.data
+      if (type!=='vk-connect') return
+      window.vkCalls.push(handler)
+      window.postMessage({type:handler+'Result',data:{request_id:params.request_id,keys:[],result:true}},'*')
+    })
+  })
+  await page.route('**/*',async route=>{
+    const url=new URL(route.request().url())
+    const file=url.pathname.slice(1)
+    if (mode.startsWith('yandex') && file==='sdk.js') return route.fulfill({contentType:'text/javascript',body:`
+      window.calls=[]; window.events={}
+      window.YaGames={init:async()=>({
+        on:(k,fn)=>window.events[k]=fn,
+        features:{LoadingAPI:{ready:()=>calls.push('ready')},GameplayAPI:{start:()=>calls.push('start'),stop:()=>calls.push('stop')}},
+        getPlayer:async()=>({getUniqueID:()=>'123',getData:async()=>({}),setData:async()=>calls.push('save')}),
+        getPayments:async()=>{calls.push('payments');return {
+          getCatalog:async()=>[{id:'golden_tray',price:'75 ЯН'}],
+          getPurchases:async()=>localStorage.owned?[{productID:'golden_tray'}]:[],
+          purchase:async({id})=>{localStorage.owned='yes';return {productID:id}}
+        }},
+        adv:{showRewardedVideo:({callbacks:c})=>{if(window.earn)c.onRewarded();c.onClose()}}
+      })}
+    `})
+    if (url.hostname==='test.invalid' && zip[file]) return route.fulfill({body:Buffer.from(zip[file]),
+      contentType:({'html':'text/html; charset=utf-8','js':'text/javascript','css':'text/css','webp':'image/webp','woff2':'font/woff2','svg':'image/svg+xml'})[file.split('.').pop()]})
+    errors.push('Unexpected request: '+url.href.slice(0,150))
+    return route.abort()
+  })
+  await page.goto('https://test.invalid/index.html?vk_user_id=23&vk_client=ok')
+  await page.waitForSelector('#game')
+  assert.equal(await page.locator('canvas').getAttribute('data-mode'),flat?'canvas':'webgl')
+  await page.waitForTimeout(500)
+  return page
+}
+const act=name=>'[data-act="'+name+'"]'
+const tiles='.targets button'
+try {
+  await mkdir('release/screens',{recursive:true})
+  const page=await open('offline')
+  await page.screenshot({path:'release/screens/desktop.png'})
+  const order=deal(start(1),layout(1))
+  const tap=async i=>page.locator(tiles).nth(order[i]).tap()
+  await tap(0)
+  assert.equal(await page.locator('.filled').count(),1)
+  await page.reload()
+  await page.waitForSelector('#game')
+  assert.equal(await page.locator('.filled').count(),1)
+  await page.tap('#undo')
+  assert.equal(await page.locator('.filled').count(),0)
+  await page.tap('#settings')
+  await page.tap(act('restart'))
+  await page.tap(act('yes'))
+  for (let i=0;i<order.length;i++) await tap(i)
+  await page.waitForSelector(act('next'))
+  assert.equal(await page.textContent('#score'),'13 / 13')
+  assert.equal(await page.textContent('#coins'),'130')
+  await page.screenshot({path:'release/screens/win.png'})
+  await page.tap(act('next'))
+  assert.equal(await page.textContent('#level'),'Уровень 2')
+  await page.tap('#magic')
+  assert.match(await page.textContent('#score'),/^1 /)
+  await page.tap('#shuffle')
+  await page.tap('#map')
+  await page.screenshot({path:'release/screens/garden.png'})
+  await page.tap(act('daily'))
+  assert.equal(await page.textContent('#level'),'Задание дня')
+  await page.tap('#map')
+  await page.tap(act('daily'))
+  assert.equal(await page.textContent('#level'),'Уровень 2')
+  assert.match(await page.textContent('#score'),/^1 /)
+  await page.close()
+  console.log('Offline: reload, undo, victory, next level, daily and return OK')
+  const web=await open('web',{viewport:{width:390,height:844}})
+  await web.screenshot({path:'release/screens/mobile.png'})
+  await web.tap('#shop')
+  assert.equal(await web.locator(act('gold')).count(),0)
+  await web.tap(act('magic'))
+  assert.equal(await web.textContent('#coins'),'50')
+  await web.screenshot({path:'release/screens/shop.png'})
+  await web.tap(act('back'))
+  await web.tap('#magic')
+  await web.close()
+  const lose=await open('web',{flat:true})
+  for(const name of ['Клубника','Виноград','Лимон','Черника','Яблоко','Морковь','Клубника']) {
+    await lose.locator(tiles+'[aria-label="'+name+'"][aria-disabled=false]:visible').first().click()
+  }
+  await lose.waitForSelector(act('again'))
+  await lose.click(act('undo'))
+  assert.equal(await lose.locator('.filled').count(),6)
+  await lose.click('#magic')
+  assert.equal(await lose.locator('.filled').count(),5)
+  await lose.close()
+  console.log('Web: mobile, store, Canvas fallback, full tray and recovery OK')
+  for(const mode of ['yandex','yandex-ads','vk']) {
+    const p=await open(mode,{flat:true})
+    if (mode!=='vk') {
+      const calls=await p.evaluate(()=>window.calls)
+      assert.ok(calls.includes('ready') && calls.includes('start'))
+      assert.equal(calls.includes('payments'),mode==='yandex')
+      await p.evaluate(()=>window.events.game_api_pause())
+      assert.ok(await p.locator('#game').evaluate(el=>el.inert))
+      await p.evaluate(()=>window.events.game_api_resume())
+      await p.click('#shop')
+      await p.click(act('ad'))
+      assert.equal(await p.textContent('#coins'),'100')
+      await p.evaluate(()=>window.earn=true)
+      await p.click(act('ad'))
+    } else {
+      await p.click('#shop')
+      await p.click(act('ad'))
+      await p.waitForFunction(()=>window.vkCalls.includes('VKWebAppStorageSet'))
+      const calls=await p.evaluate(()=>window.vkCalls)
+      for(const method of ['Init','StorageGet','StorageSet','CheckNativeAds','ShowNativeAds'])
+        assert.ok(calls.includes('VKWebApp'+method),method)
+    }
+    assert.equal(await p.textContent('#coins'),'140')
+    if(mode==='yandex'){
+      await p.click(act('gold'))
+      assert.equal(await p.locator('.slot').count(),8)
+      await p.reload()
+      await p.waitForSelector('.slot')
+      assert.equal(await p.locator('.slot').count(),8)
+    } else assert.equal(await p.locator(act('gold')).count(),0)
+    await p.close()
+    console.log(mode+' archive with mocked platform OK')
+  }
+  assert.deepEqual(errors,[])
+} finally {
+  if(errors.length)console.error(errors)
+  await browser.close()
+}

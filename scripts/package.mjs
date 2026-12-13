@@ -1,0 +1,35 @@
+import {build} from 'vite'
+import {zipSync} from 'fflate'
+import {mkdir,readFile,readdir,writeFile} from 'node:fs/promises'
+import {createHash} from 'node:crypto'
+import {resolve} from 'node:path'
+
+const files=[]
+async function record(name,bytes) {
+  files.push(createHash('sha256').update(bytes).digest('hex')+'  '+name)
+  await writeFile('release/'+name,bytes)
+}
+const licenses=await Promise.all(['three','@fontsource/nunito','@vkontakte/vk-bridge','@swc/helpers'].map(async name=>
+  name+'\n'+await readFile('node_modules/'+name+'/LICENSE','utf8')))
+await mkdir('release',{recursive:true})
+for (const mode of ['production','yandex','yandex-ads','vk','offline']) {
+  const dir='dist/'+(mode==='production'?'web':mode)
+  await build({mode,build:{outDir:dir,emptyOutDir:true},logLevel:'warn'})
+  const notice=licenses.slice(0,mode==='vk'?4:2).join('\n\n')
+  if (mode==='offline') {
+    const favicon='data:image/svg+xml;base64,'+(await readFile('src/art/paw.svg')).toString('base64')
+    const html=(await readFile(dir+'/index.html','utf8')).replace(/href="\.\/paw-[^"]+svg"/,'href="'+favicon+'"')
+    await record('Kotogarden.html',Buffer.from(html+'\n<!--\n'+notice.replaceAll('--','- -')+'\n-->'))
+    continue
+  }
+  await writeFile(dir+'/licenses.txt',notice)
+  const data={}
+  for (const entry of (await readdir(dir,{recursive:true,withFileTypes:true})).filter(f=>f.isFile())){
+    const path=resolve(entry.parentPath,entry.name)
+    const key=path.slice(resolve(dir).length+1).replaceAll('\\','/')
+    data[key]=await readFile(path)
+  }
+  await record((mode==='production'?'web':mode)+'.zip',zipSync(data,{level:8}))
+}
+await writeFile('release/SHA256SUMS.txt',files.join('\n')+'\n')
+console.log(files.join('\n'))

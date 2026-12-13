@@ -1,0 +1,24 @@
+const paw = '<path d="M22 35q10-16 20 0c11 16-5 12-10 11-7 0-19 4-10-11"/><ellipse cx="17" cy="28" rx="4" ry="6" transform="rotate(-27 17 28)"/><ellipse cx="26" cy="20" rx="4.3" ry="6"/><ellipse cx="38" cy="20" rx="4.3" ry="6"/><ellipse cx="47" cy="28" rx="4" ry="6" transform="rotate(27 47 28)"/>'
+const star = 'M32 4Q35 4 41 21L59 23Q63 24 60 28L47 40L50 56Q50 61 46 59L32 51L17 59Q13 61 14 56L17 40L4 28Q0 24 5 23L23 21Q29 4 32 4Z'
+const icons = {
+  star:'<path d="'+star+'" fill="url(#gold)" stroke="#9e5010" stroke-width="3"/><path d="M32 9 25 25 10 26 26 31Z" fill="#fff89f"/>',
+  coin:'<circle cx="32" cy="33" r="30" fill="#db7909" stroke="#984703" stroke-width="2"/><circle cx="32" cy="30" r="28" fill="url(#gold)" stroke="#ffed83" stroke-width="2"/><circle cx="32" cy="30" r="22.5" stroke="#e38b0b" fill="url(#gold)" stroke-width="2.5"/><g fill="#cc720a">'+paw+'</g><path d="M12 16Q17 8 26 8" stroke="#fff" stroke-width="3.5" fill="none"/>',
+  leaves:'<g stroke="#36792b" stroke-width="2.1" fill="url(#leaf)"><path d="M58 50Q18 57 11 11Q54 5 58 50Z"/><path d="M55 52Q18 69 5 38Q33 28 55 52Z"/></g><path d="M19 18Q44 22 54 46Q31 22 19 18 M13 43Q36 42 46 51Z" fill="#e1fa53"/>',
+  gear:'<path fill-rule="evenodd" d="M25 5Q32 3 39 5L41 12 46 15 53 13 60 25 55 30V35L60 40 53 52 46 50 41 53 39 60H25L23 53 18 50 11 52 4 40 9 35V30L4 25 11 13 18 15 23 12ZM32 21A11 11 0 1 0 32 43A11 11 0 1 0 32 21"/>',
+  sound:'<path d="M5 24Q5 21 9 21H17L30 10Q35 6 35 12V52Q35 58 30 54L17 43H9Q5 43 5 40Z"/><path d="M43 22Q51 32 43 42M51 13Q67 32 51 51" fill="none" stroke="currentColor" stroke-width="6"/>',
+  muted:'<path d="M5 24Q5 21 9 21H17L30 10Q35 6 35 12V52Q35 58 30 54L17 43H9Q5 43 5 40Z"/><path d="M43 24L59 40M59 24L43 40" fill="none" stroke="currentColor" stroke-width="6"/>',
+  undo:'<path d="M5 24 26 6Q29 4 29 9V17C66 15 72 58 29 57 24 57 19 54 17 51Q16 49 19 49C50 54 54 27 29 30V40Q29 44 25 41L5 27Q3 25 5 24Z"/>',
+  shuffle:'<path fill="none" stroke="currentColor" stroke-width="8" d="M6 17C26 17 26 47 47 47M6 47C26 47 26 17 47 17"/><path d="M43 6Q43 3 46 5L61 15Q64 17 61 19L46 29Q43 31 43 28ZM43 36Q43 33 46 35L61 45Q64 47 61 49L46 59Q43 61 43 58Z"/>',
+  magic:'<path d="M9 55 41 23" stroke="#fff" fill="none" stroke-width="10"/><path d="M12 52 37 27" stroke="#95e5ff" fill="none" stroke-width="4"/><g transform="translate(24 0) scale(.62) rotate(12 32 32)"><path fill="url(#gold)" stroke="#fff6ad" stroke-width="3" d="'+star+'"/></g><path d="M15 5 18 14 26 17 18 20 15 29 12 20 4 17 12 14ZM48 40 51 48 59 51 51 53 48 62 45 53 37 51 45 48Z"/>',
+  map:'<g stroke="#843e16" stroke-width="2.5" stroke-linejoin="round"><path fill="#fff0b0" d="M6 16 24 9 40 16 57 9 62 49 42 57 23 50 2 56Z"/><path d="M24 9 23 50 42 57 40 16Z" fill="#f3bd6c"/><path d="M9 28 21 22 20 44 7 49ZM45 38 55 31 56 46 45 50Z" fill="url(#leaf)" stroke="none"/><path d="M14 37Q21 27 28 40T47 29" fill="none" stroke-dasharray="3 5" stroke-width="3"/><path fill="#ff5441" d="M42 33Q17 5 42 3Q67 4 42 33Z"/><circle cx="42" cy="14" r="5" stroke="none" fill="#fff6da"/></g>',
+  close:'<path d="M15 15 49 49M15 49 49 15" stroke="currentColor" stroke-width="10"/>',
+  lock:'<rect x="11" y="25" width="42" height="32" rx="8"/><path d="M20 26V19A12 12 0 0 1 44 19V26" fill="none" stroke="currentColor" stroke-width="7"/>',
+}
+export function icon(name) {
+  return '<svg viewBox="0 0 64 64" aria-hidden="true" fill="currentColor" stroke-linejoin="round" stroke-linecap="round">'+icons[name]+'</svg>'
+}
+
+export function paintIcons() {
+  document.body.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" width="0" height="0" style="position:absolute"><defs><linearGradient id="gold" x2="0.2" y2="1"><stop stop-color="#fffad0"/><stop offset=".36" stop-color="#ffe634"/><stop offset="1" stop-color="#ffa608"/></linearGradient><linearGradient id="leaf" x2="0.4" y2="1"><stop stop-color="#d9f644"/><stop offset=".45" stop-color="#87d41d"/><stop offset="1" stop-color="#45a216"/></linearGradient></defs></svg>')
+  document.querySelectorAll('[data-icon]').forEach(el => {el.innerHTML = icon(el.dataset.icon)})
+}
