@@ -1,17 +1,49 @@
 import './style.css'
-import { assist, pick, LEVELS, complete, fruitNames, layout, remaining, costs, start, today, gardens, stickers, slotCount } from './game.js'
+import {
+  assist,
+  pick,
+  LEVELS,
+  CHAPTER,
+  chapter,
+  season,
+  seasons,
+  traits,
+  complete,
+  fruitNames,
+  layout,
+  remaining,
+  costs,
+  start,
+  today,
+  gardens,
+  stickers,
+  slotCount,
+} from './game.js'
 import { icon, paintIcons } from './icons.js'
 import { createBoard, decoded, fruitIcon, reduced } from './board.js'
 import { audioState, play, unlock } from './audio.js'
 import { connect, storage } from './platform.js'
 
-const $ = id => document.getElementById(id)
+const $ = (id) => document.getElementById(id)
 const modal = $('modal')
-const pauses = new Set()
-let sdk, save, persist, draw, cells, toastTimer, tipTimer, busy=false, playing=false
-const toolNames = {undo:'Отмена', shuffle:'Перемешать', magic:'Волшебство'}
-const toolHints = {undo:'Вернуть последний ход', shuffle:'Поменять плитки местами', magic:'Сразу собрать тройку'}
-const colors = {undo:'green',shuffle:'blue',magic:'violet'}
+const pauses = new Set(['loading'])
+let sdk,
+  save,
+  persist,
+  dispose,
+  draw,
+  cells,
+  toastTimer,
+  tipTimer,
+  busy = false,
+  playing = false
+const toolNames = { undo: 'Отмена', shuffle: 'Перемешать', magic: 'Собрать три' }
+const toolHints = {
+  undo: 'Вернуть последний ход',
+  shuffle: 'Снять замки и лёд, перемешать поле',
+  magic: 'Собрать тройку из любых слоёв',
+}
+const colors = { undo: 'green', shuffle: 'blue', magic: 'violet' }
 const capacity = () => slotCount + Number(sdk.golden)
 const daily = () => save.run.level > LEVELS
 const finished = () => !remaining(save.run)
@@ -20,316 +52,667 @@ const full = () => save.run.tray.length >= capacity()
 function sync() {
   if (!save) return
   const active = !pauses.size && !modal.open && !finished() && !full()
-  if (playing !== active) { sdk.gameplay(active); playing=active }
-  audioState(save,pauses.size > 0)
+  if (playing !== active) {
+    sdk.gameplay(active)
+    playing = active
+  }
+  audioState(save, pauses.size > 0)
   $('game').inert = !!pauses.size
   modal.inert = !!pauses.size
 }
-function pause(source,value) {
+function pause(source, value) {
   if (value) pauses.add(source)
   else pauses.delete(source)
   sync()
 }
-document.addEventListener('visibilitychange',()=>pause('visibility',document.hidden))
-document.addEventListener('contextmenu',e=>e.preventDefault())
-document.addEventListener('pointerdown',()=>{ if (save?.sound && !pauses.size) unlock() })
+document.addEventListener('visibilitychange', () => pause('visibility', document.hidden))
+document.addEventListener('contextmenu', (e) => e.preventDefault())
+document.addEventListener('pointerdown', () => {
+  if (save?.sound && !pauses.size) unlock()
+})
 
 function toast(message) {
   clearTimeout(toastTimer)
-  $('toast').textContent=message
-  $('toast').className='visible'
-  toastTimer=setTimeout(()=>$('toast').className='',1800)
+  $('toast').textContent = message
+  $('toast').className = 'visible'
+  toastTimer = setTimeout(() => ($('toast').className = ''), 1800)
 }
 
-function sparkle(x,y,n=9) {
+function sparkle(x, y, n = 9) {
   if (reduced()) return
-  for (let i=0;i<n;i++) {
-    const p=document.createElement('span')
-    const angle=Math.random()*Math.PI*2
-    const radius=30+Math.random()*65
-    p.innerHTML=icon('star')
-    p.className='spark'
-    p.style.cssText='left:'+x+'px;top:'+y+'px;width:'+(12+Math.random()*18)+'px;'
+  for (let i = 0; i < n; i++) {
+    const p = document.createElement('span')
+    const angle = Math.random() * Math.PI * 2
+    const radius = 30 + Math.random() * 65
+    p.innerHTML = icon('star')
+    p.className = 'spark'
+    p.style.cssText = 'left:' + x + 'px;top:' + y + 'px;width:' + (12 + Math.random() * 18) + 'px;'
     $('effects').append(p)
-    const anim=p.animate([
-      {transform:'translate(-50%,-50%) scale(.3)',opacity:0},
-      {offset:.22,opacity:1},
-      {transform:'translate('+Math.cos(angle)*radius+'px,'+Math.sin(angle)*radius+'px) rotate(140deg) scale(.75)',opacity:0}
-    ],{duration:420+Math.random()*230,easing:'ease-out'})
-    anim.onfinish=()=>p.remove()
+    const anim = p.animate(
+      [
+        { transform: 'translate(-50%,-50%) scale(.3)', opacity: 0 },
+        { offset: 0.22, opacity: 1 },
+        {
+          transform:
+            'translate(' +
+            Math.cos(angle) * radius +
+            'px,' +
+            Math.sin(angle) * radius +
+            'px) rotate(140deg) scale(.75)',
+          opacity: 0,
+        },
+      ],
+      { duration: 420 + Math.random() * 230, easing: 'ease-out' }
+    )
+    anim.onfinish = () => p.remove()
   }
 }
 
-function fly(rect,move) {
-  const box=$('tray').children[move.slot].getBoundingClientRect()
+function fly(rect, move) {
+  const box = $('tray').children[move.slot].getBoundingClientRect()
   if (reduced()) return
-  const el=document.createElement('span')
-  el.className='flying'
-  el.innerHTML=fruitIcon(move.fruit)
-  el.style.cssText='width:'+rect.width+'px;height:'+rect.height+'px;left:'+rect.left+'px;top:'+rect.top+'px;'
+  const el = document.createElement('span')
+  el.className = 'flying'
+  el.innerHTML = fruitIcon(move.fruit)
+  el.style.cssText =
+    'width:' + rect.width + 'px;height:' + rect.height + 'px;left:' + rect.left + 'px;top:' + rect.top + 'px;'
   $('effects').append(el)
-  const dx=box.x-rect.x+(box.width-rect.width)/2
-  const dy=box.y-rect.y+(box.height-rect.height)/2
-  const anim=el.animate([
-    {transform:'scale(1)'},
-    {transform:'translate('+dx*.32+'px,'+(dy*.2-12)+'px) scale(1.13) rotate(6deg)'},
-    {transform:'translate('+dx+'px,'+dy+'px) scale('+box.width/rect.width+')'}
-  ],{duration:218,easing:'ease-in-out'})
-  anim.onfinish=()=>{
+  const dx = box.x - rect.x + (box.width - rect.width) / 2
+  const dy = box.y - rect.y + (box.height - rect.height) / 2
+  const anim = el.animate(
+    [
+      { transform: 'scale(1)' },
+      { transform: 'translate(' + dx * 0.32 + 'px,' + (dy * 0.2 - 12) + 'px) scale(1.13) rotate(6deg)' },
+      { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + box.width / rect.width + ')' },
+    ],
+    { duration: 218, easing: 'ease-in-out' }
+  )
+  anim.onfinish = () => {
     el.remove()
-    if (move.matched) sparkle(box.x-box.width*.55,box.y+box.height*.5,13)
+    if (move.matched) sparkle(box.x - box.width * 0.55, box.y + box.height * 0.5, 13)
   }
 }
 
-function update(animate=false) {
-  const r=save.run
-  const needed=r.board.length/3, found=needed-remaining(r)
-  $('coins').textContent=save.coins
-  $('level').textContent=daily()?'Задание дня':'Уровень '+r.level
-  $('score').textContent=found+' / '+needed
-  $('progress').style.width=100*found/needed+'%'
-  $('sound').innerHTML=icon(save.sound?'sound':'muted')
-  $('sound').setAttribute('aria-pressed',String(save.sound))
-  const tutorial=r.level===1 && !save.stars.length
-  $('tip').textContent=tutorial && !found ? 'Соберите 3 одинаковые плитки' : ''
+function climate(level) {
+  const part = String(save.theme ?? season(level))
+  if (document.body.dataset.season === part) return
+  document.body.dataset.season = part
+  $('air').replaceChildren()
+  for (let i = 0; i < 16; i++) {
+    const leaf = document.createElement('i')
+    const side = i % 2 ? 73 : 0
+    leaf.style.cssText =
+      'left:' +
+      (side + Math.random() * 27) +
+      '%;animation-duration:' +
+      (12 + Math.random() * 14) +
+      's;animation-delay:-' +
+      Math.random() * 20 +
+      's'
+    $('air').append(leaf)
+  }
+}
+function hint(r, found) {
+  const tips = $('tip')
   clearTimeout(tipTimer)
-  if (tutorial && found===1 && !r.tray.length) {
-    $('tip').textContent='Отлично! Очистите всё поле'
-    tipTimer=setTimeout(()=>$('tip').textContent='',2500)
-  }
-  $('tray').className=sdk.golden?'gold':''
-  $('tray').innerHTML=Array.from({length:capacity()},(_,i)=>{
-    const f=r.tray[i]
-    return f===undefined ? '<div class="slot"></div>' :
-      '<div class="slot filled" aria-label="'+fruitNames[f]+'">'+fruitIcon(f)+'</div>'
+  tips.textContent = ''
+  if (r.level === 1 && !save.stars.length && !found) tips.textContent = 'Соберите 3 одинаковые плитки'
+  else if (r.level === 1 && !save.stars.length && found === 1 && !r.tray.length) {
+    tips.textContent = 'Теперь очистите всё поле'
+    tipTimer = setTimeout(() => (tips.textContent = ''), 2500)
+  } else if (r.target !== undefined && !save.stars[r.level - 1] && found < 5 && !r.delivered) {
+    const left = 5 - found
+    tips.innerHTML =
+      'Заказ <span class="target">' +
+      fruitIcon(r.target) +
+      '</span> за ' +
+      left +
+      (left === 5 ? ' троек' : left === 1 ? ' тройку' : ' тройки') +
+      ' · +15 ' +
+      icon('coin')
+  } else if (cells.some((c, i) => c.key && r.board[i] >= 0) && !r.mixes)
+    tips.textContent = 'Снимите плитку с ключом'
+  else if (!r.mixes && cells.some((c) => c.frost > found)) {
+    const left = cells.find((c) => c.frost > found).frost - found
+    tips.textContent = 'До таяния льда ' + left + (left === 1 ? ' тройка' : ' тройки')
+  } else if (traits(r.level).leaves && !found) tips.textContent = 'Под листьями спрятаны плоды'
+  else if (r.delivered && !save.stars[r.level - 1]) tips.textContent = 'Заказ собран · +15 за победу'
+  else if (r.tray.length >= capacity() - 2)
+    tips.textContent = 'Свободных мест в лотке — ' + (capacity() - r.tray.length)
+}
+function update(animate = false) {
+  const r = save.run
+  const needed = r.board.length / 3,
+    found = needed - remaining(r)
+  $('coins').textContent = save.coins
+  $('level').textContent = daily() ? 'Задание дня' : 'Уровень ' + r.level
+  $('score').textContent = found + ' / ' + needed
+  $('progress').style.width = (100 * found) / needed + '%'
+  $('sound').innerHTML = icon(save.sound ? 'sound' : 'muted')
+  $('sound').setAttribute('aria-pressed', String(save.sound))
+  climate(r.level)
+  hint(r, found)
+  $('tray').className = sdk.golden ? 'gold' : ''
+  $('tray').innerHTML = Array.from({ length: capacity() }, (_, i) => {
+    const f = r.tray[i]
+    return f === undefined
+      ? '<div class="slot"></div>'
+      : '<div class="slot filled" aria-label="' + fruitNames[f] + '">' + fruitIcon(f) + '</div>'
   }).join('')
-  for (const [k,v] of Object.entries(save.boosters)) {
-    $(k).querySelector('span').dataset.count=v||'+'
-    $(k).title=toolHints[k]
-    $(k).setAttribute('aria-label',toolNames[k]+' · '+v)
+  for (const [k, v] of Object.entries(save.boosters)) {
+    $(k).querySelector('span').dataset.count = v || '+'
+    $(k).title = toolHints[k]
+    $(k).setAttribute('aria-label', toolNames[k] + ' · ' + v)
   }
-  draw(r,cells,animate)
+  draw(r, cells, animate)
   sync()
 }
-function commit(animate=false) {
+function commit(animate = false) {
   const result = finished() ? complete(save) : null
   persist(!!result)
   update(animate)
   if (result || full()) {
-    busy=true
-    setTimeout(()=>{
-      busy=false
-      if (result) { play('win'); victory(result) }
-      else { play('full'); failure() }
-    },reduced()?0:390)
+    busy = true
+    setTimeout(
+      () => {
+        busy = false
+        if (result) {
+          play('win')
+          victory(result)
+        } else {
+          play('full')
+          failure()
+        }
+      },
+      reduced() ? 0 : 390
+    )
   }
 }
-function select(id,rect) {
+function select(id, rect) {
   if (busy || modal.open || pauses.size) return
-  const move=pick(save.run,cells,id,capacity())
+  const wasDelivered = save.run.delivered
+  const move = pick(save.run, cells, id, capacity())
   if (!move) return
-  play(move.matched?'match':'tap')
-  fly(rect,move)
+  if (move.matched && !reduced()) {
+    $('score').animate([{ scale: '1' }, { scale: '1.22' }, { scale: '1' }], { duration: 280 })
+  }
+  play(move.matched ? 'match' : 'tap')
+  if (!wasDelivered && save.run.delivered && !save.stars[save.run.level - 1])
+    toast('Заказ собран · +15 за победу')
+  if (cells[id].key && !save.run.mixes) toast('Замки открыты')
+  fly(rect, move)
   commit()
 }
 function use(k) {
   if (busy || finished()) return
-  if (k==='undo' && !save.run.previous) return toast('Сначала сделайте ход')
+  if (k === 'undo' && !save.run.previous) return toast('Сначала сделайте ход')
   if (!save.boosters[k]) return shop()
-  if (k==='shuffle' && save.run.tray.length===capacity()-1 && new Set(save.run.tray).size===save.run.tray.length)
-    return toast('Сначала освободите место с помощью отмены или волшебства')
-  if (!assist(save.run,cells,k,capacity())) return
+  if (
+    k === 'shuffle' &&
+    save.run.tray.length === capacity() - 1 &&
+    new Set(save.run.tray).size === save.run.tray.length
+  )
+    return toast('Сначала нажмите «Отмена» или «Собрать три»')
+  if (!assist(save.run, cells, k, capacity())) return
   save.boosters[k]--
   play(k)
-  if (k==='magic') sparkle(innerWidth/2,innerHeight*.47,20)
+  if (k === 'magic') sparkle(innerWidth / 2, innerHeight * 0.47, 20)
   modal.close()
-  commit(k==='shuffle')
+  commit(k === 'shuffle')
 }
 function enter(run) {
-  save.run=run
-  cells=layout(run.level)
+  save.run = run
+  cells = layout(run.level)
   persist(true)
   update(true)
   hide()
 }
 function go(level) {
-  if (daily() && level<=LEVELS) {
-    const stored=save.savedCampaign
-    save.savedCampaign=null
-    if (stored?.level===level && remaining(stored)) return enter(stored)
-  } else if (!daily() && level>LEVELS) {
-    save.savedCampaign=finished()?start(Math.min(save.stars.length+1,LEVELS)):save.run
+  if (daily() && level <= LEVELS) {
+    const stored = save.savedCampaign
+    save.savedCampaign = null
+    if (stored?.level === level && remaining(stored)) return enter(stored)
+  } else if (!daily() && level > LEVELS) {
+    save.savedCampaign = finished() ? start(Math.min(save.stars.length + 1, LEVELS)) : save.run
   }
   enter(start(level))
+  if (level % CHAPTER === 1 && level !== 1 && !daily() && !save.stars[level - 1])
+    toast('Новая глава · ' + gardens[chapter(level)])
 }
 
-const action=(id,label,color='green')=>'<button class="action '+color+'" data-act="'+id+'">'+label+'</button>'
-function show(title,html,handlers,closable=true) {
+const action = (id, label, color = 'green') =>
+  '<button class="action ' + color + '" data-act="' + id + '">' + label + '</button>'
+function show(title, html, handlers, closable = true) {
   if (busy) return
-  modal.innerHTML='<h1 id="modal-title">'+title+'</h1>'+
-    (closable?'<button class="round red close" data-act="close" aria-label="Закрыть">'+icon('close')+'</button>':'')+html
-  modal.onclick=e=>{
-    const button=e.target.closest('button')
+  modal.innerHTML =
+    '<h1 id="modal-title">' +
+    title +
+    '</h1>' +
+    (closable
+      ? '<button class="round red close" data-act="close" aria-label="Закрыть">' + icon('close') + '</button>'
+      : '') +
+    html
+  modal.onclick = (e) => {
+    const button = e.target.closest('button')
     if (!button || button.disabled || pauses.size) return
-    const act=button.dataset.act
-    const handler = act==='close' ? hide : handlers[act]
-    if (handler) {play(); handler(button)}
+    const act = button.dataset.act
+    const handler = act === 'close' ? hide : handlers[act]
+    if (handler) {
+      play()
+      handler(button)
+    }
   }
-  modal.oncancel=e=>{e.preventDefault(); if(closable) hide()}
+  modal.oncancel = (e) => {
+    e.preventDefault()
+    if (closable) hide()
+  }
   if (!modal.open) modal.showModal()
-  modal.scrollTop=0
+  modal.scrollTop = 0
   sync()
 }
 function hide() {
   modal.close()
   sync()
-  if (finished()) victory({stars:save.run.assists===0?3:save.run.assists<=2?2:1,coins:0})
+  if (finished()) victory({ stars: save.run.assists === 0 ? 3 : save.run.assists <= 2 ? 2 : 1, coins: 0 })
   else if (full()) failure()
 }
 
-function settings() {
-  show('Котосад',
-    action('resume','Продолжить')+
-    action('restart','Начать заново','blue')+
-    action('levels','Мой сад','blue')+
-    action('music','Музыка '+(save.music?'включена':'выключена'),'violet')+
-    action('rules','Как играть','violet'),{
-      resume:hide, restart:()=>confirmRestart(save.run.level), levels:()=>map(),
-      music:()=>{save.music=!save.music;if(save.music)save.sound=true;persist();update();settings()},
-      rules:()=>show('Как играть',
-        '<p>Нажимайте на светлые плитки. Чтобы открыть тёмную, снимите все плитки над ней.</p>'+
-        '<p>Три одинаковых плода исчезают из лотка. Очистите поле, пока в лотке есть место.</p>'+
-        '<p>За победу без помощников вы получите три звезды. За один или два бонуса останутся две звезды, дальше — одна.</p>'+
-        '<p>Каждая новая звезда приносит 10 монет. За шесть уровней вы получите наклейку в сад.</p>'+
-        action('back','Понятно'),{back:hide})
+function accountInfo() {
+  const status = sdk.write ? 'Сохранение на платформе' : 'Сохранение на устройстве'
+  if (sdk.login)
+    return (
+      '<p class="small">Войдите, чтобы продолжить игру на другом устройстве. Если у вас уже есть сохранение, загрузится оно.</p>' +
+      action('login', 'Войти с Яндекс ID', 'blue')
+    )
+  if (!sdk.service) return '<p class="small">Гость · ' + status + '</p>'
+  return (
+    '<p class="small" id="account"></p>' +
+    (sdk.profile && !sdk.name ? action('login', 'Показать имя из профиля', 'blue') : '')
+  )
+}
+
+async function login() {
+  pause('auth', true)
+  let result = 'Вход отменён. Можно продолжить игру'
+  try {
+    if (sdk.login) {
+      if (await sdk.login()) {
+        const guest = save
+        dispose()
+        const account = storage(sdk)
+        ;({ state: save, persist, dispose } = account)
+        if (!account.existing) {
+          Object.assign(save, guest)
+          persist(true)
+        }
+        cells = layout(save.run.level)
+        update(true)
+        result = account.existing ? 'Загружен прогресс Яндекс ID' : 'Вход выполнен'
+      }
+    } else if (sdk.profile) {
+      result = (await sdk.profile()) ? 'Профиль подключён' : 'Имя недоступно'
+    }
+  } catch {
+    /* cancelling the platform window leaves the guest game intact */
+  } finally {
+    pause('auth', false)
+  }
+  hide()
+  toast(result)
+}
+
+function themes() {
+  const actions = { auto: () => choose(null) }
+  const list = seasons
+    .map((name, i) => {
+      const locked = save.stars.length < i * 45
+      actions[i] = () => {
+        if (!locked) choose(i)
+      }
+      return (
+        '<button class="season-choice" data-act="' +
+        i +
+        '" ' +
+        (locked ? 'disabled' : '') +
+        ' aria-pressed="' +
+        (i === save.theme) +
+        '">' +
+        '<span>' +
+        name +
+        (locked ? ' · ' + (i * 45 + 1) + ' ур.' : '') +
+        '</span></button>'
+      )
     })
+    .join('')
+  function choose(n) {
+    save.theme = n
+    persist()
+    climate(save.run.level)
+    hide()
+    toast(n === null ? 'Фон меняется по главам' : seasons[n])
+  }
+  show(
+    'Времена года',
+    '<p class="small">Каждые 45 уровней открывается новый фон для всего сада.</p><div class="season-options">' +
+      list +
+      '</div>' +
+      action('auto', 'Менять по главам'),
+    actions
+  )
+}
+
+function settings() {
+  show(
+    'Котосад',
+    accountInfo() +
+      action('resume', 'Продолжить') +
+      action('restart', 'Начать заново', 'blue') +
+      action('levels', 'Мой сад', 'blue') +
+      action('theme', 'Времена года', 'blue') +
+      action('music', 'Музыка ' + (save.music ? 'включена' : 'выключена'), 'violet') +
+      action('rules', 'Как играть', 'violet'),
+    {
+      login,
+      theme: themes,
+      resume: hide,
+      restart: () => confirmRestart(save.run.level),
+      levels: () => map(),
+      music: () => {
+        save.music = !save.music
+        if (save.music) save.sound = true
+        persist()
+        update()
+        settings()
+      },
+      rules: () =>
+        show(
+          'Как играть',
+          '<p>Нажимайте на светлые плитки. Чтобы открыть тёмную, снимите все плитки над ней.</p>' +
+            '<p>Три одинаковых плода исчезают из лотка. Очистите поле, пока в лотке есть место.</p>' +
+            '<p>За победу без помощников вы получите три звезды. За один или два бонуса останутся две звезды, дальше — одна.</p>' +
+            '<p>Ключ открывает замки. Собирайте тройки, чтобы растопить лёд. Перемешивание снимает обе преграды.</p>' +
+            '<p>Заказ кота даёт 15 монет при первой победе. Соберите нужную тройку в числе первых пяти.</p>' +
+            '<p>Каждая новая звезда приносит 10 монет. Каждые пять уровней — бонус. За главу вы получите наклейку.</p>' +
+            action('back', 'Понятно'),
+          { back: hide }
+        ),
+    }
+  )
+  if ($('account')) {
+    const label = sdk.authorized ? sdk.name || 'Вход выполнен' : 'Гость'
+    $('account').textContent =
+      sdk.service + ' · ' + label + ' · ' + (sdk.write ? 'Прогресс на платформе' : 'Прогресс на устройстве')
+  }
 }
 function confirmRestart(level) {
-  show('Начать заново?', '<p>Текущая раскладка будет сброшена. Потраченные бонусы не вернутся.</p>'+
-    action('yes','Начать заново')+action('no','Отмена','blue'),{yes:()=>go(level),no:hide})
+  show(
+    'Начать заново?',
+    '<p>Текущая раскладка будет сброшена. Потраченные бонусы не вернутся.</p>' +
+      action('yes', 'Начать заново') +
+      action('no', 'Отмена', 'blue'),
+    { yes: () => go(level), no: hide }
+  )
 }
-function map(page=Math.floor(((daily()?save.savedCampaign?.level||1:save.run.level)-1)/6)) {
-  const unlocked=Math.min(LEVELS,save.stars.length+1)
-  const handlers={
-    prev:()=>map((page+gardens.length-1)%gardens.length),
-    next:()=>map((page+1)%gardens.length),
-    daily:()=>daily() ? go(save.savedCampaign?.level || unlocked) : go(today())
+function map(page = chapter(daily() ? save.savedCampaign?.level || 1 : save.run.level)) {
+  const unlocked = Math.min(LEVELS, save.stars.length + 1)
+  const handlers = {
+    prev: () => map((page + gardens.length - 1) % gardens.length),
+    next: () => map((page + 1) % gardens.length),
+    daily: () => (daily() ? go(save.savedCampaign?.level || unlocked) : go(today())),
   }
-  const album=stickers.map((f,i)=>'<i class="'+(page===i?'current':'')+'">'+
-    '<span class="'+(save.stars.length<(i+1)*6?'off':'')+'">'+fruitIcon(f)+'</span></i>').join('')
-  const levels=Array.from({length:6},(_,i)=>{
-    const n=page*6+i+1
-    handlers[n]=()=>{
-      if (save.run.level===n && !finished()) return hide()
+  const album = stickers
+    .map(
+      (f, i) =>
+        '<i class="' +
+        (page === i ? 'current' : '') +
+        '">' +
+        '<span class="' +
+        (save.stars.length < (i + 1) * CHAPTER ? 'off' : '') +
+        '">' +
+        fruitIcon(f) +
+        '</span></i>'
+    )
+    .join('')
+  const levels = Array.from({ length: CHAPTER }, (_, i) => {
+    const n = page * CHAPTER + i + 1
+    handlers[n] = () => {
+      if (save.run.level === n && !finished()) return hide()
       if (!daily() && !finished() && save.run.board.includes(-1)) confirmRestart(n)
       else go(n)
     }
-    const label=n>unlocked?icon('lock'):n+'<span>'+stars(save.stars[n-1]||0)+'</span>'
-    return '<button '+(n>unlocked?'disabled':'')+' data-act="'+n+'" aria-label="Уровень '+n+'" class="level '+(n===unlocked?'green':'')+'">'+label+'</button>'
+    const label = n > unlocked ? icon('lock') : n + '<span>' + stars(save.stars[n - 1] || 0) + '</span>'
+    return (
+      '<button ' +
+      (n > unlocked ? 'disabled' : '') +
+      ' data-act="' +
+      n +
+      '" aria-label="Уровень ' +
+      n +
+      '" class="level ' +
+      (n === unlocked ? 'green' : '') +
+      '">' +
+      label +
+      '</button>'
+    )
   }).join('')
-  show('Мой сад','<div class="album">'+album+'</div>'+
-    '<div class="pageturn"><button class="round" data-act="prev" aria-label="Назад">‹</button><h2>'+gardens[page]+'</h2><button class="round" data-act="next" aria-label="Вперёд">›</button></div>'+
-    '<div class="lvls">'+levels+'</div><p class="small">Соберите наклейку за 6 уровней</p>'+
-    action('daily',daily()?'Вернуться в сад':save.daily>=today()?'Задание дня пройдено':'Задание дня +60 '+icon('coin'),'violet'),handlers)
+  const progress = Math.max(0, Math.min(CHAPTER, save.stars.length - page * CHAPTER))
+  const left = 5 - (progress % 5)
+  const next =
+    progress < CHAPTER
+      ? 'До подарка ' + left + (left === 5 ? ' уровней' : left === 1 ? ' уровень' : ' уровня')
+      : 'Наклейка получена'
+  show(
+    'Мой сад',
+    '<div class="grove">' +
+      seasons[Math.floor(page / 3)] +
+      ' · ' +
+      (page + 1) +
+      ' / 12 ' +
+      icon('star') +
+      save.stars.reduce((sum, n) => sum + n, 0) +
+      '</div><div class="album">' +
+      album +
+      '</div>' +
+      '<div class="pageturn"><button class="round" data-act="prev" aria-label="Назад">‹</button><h2>' +
+      gardens[page] +
+      '</h2><button class="round" data-act="next" aria-label="Вперёд">›</button></div>' +
+      '<div class="lvls">' +
+      levels +
+      '</div><div class="chapter-art"><i>' +
+      fruitIcon(stickers[page]) +
+      '</i><div>' +
+      progress +
+      ' / 15 · ' +
+      next +
+      '</div></div>' +
+      action(
+        'daily',
+        daily()
+          ? 'Вернуться в сад'
+          : save.daily >= today()
+            ? 'Повторить задание дня'
+            : 'Задание дня +60 ' + icon('coin'),
+        'violet'
+      ),
+    handlers
+  )
 }
 function stars(n) {
-  return [1,2,3].map(i=>'<span class="'+(i>n?'off':'')+'">'+icon('star')+'</span>').join('')
+  return [1, 2, 3]
+    .map((i) => '<span class="' + (i > n ? 'off' : '') + '">' + icon('star') + '</span>')
+    .join('')
 }
 function victory(result) {
-  const last=save.run.level===LEVELS
-  const label=daily()?'Вернуться в сад':last?'Мой сад':'Следующий уровень'
-  const reward=result.coins ? '<div class="stat">+'+result.coins+icon('coin')+'</div>' : ''
-  show(daily()?'Задание выполнено!':last?'Сад собран!':'Отлично!',
-    '<div class="stars">'+stars(result.stars)+'</div>'+reward+
-    (!daily() && save.run.level%6===0?'<p>Наклейка в саду — '+fruitNames[stickers[save.run.level/6-1]]+'!</p>':'')+
-    action('next',label)+action('replay','Сыграть ещё','blue'),{
-      next:()=>daily()?go(save.savedCampaign?.level||1):last?map():go(save.run.level+1),
-      replay:()=>go(save.run.level)
-    },false)
+  const last = save.run.level === LEVELS
+  const label = daily() ? 'Вернуться в сад' : last ? 'Мой сад' : 'Следующий уровень'
+  const reward = result.coins ? '<div class="stat">+' + result.coins + icon('coin') + '</div>' : ''
+  show(
+    daily() ? 'Задание выполнено' : last ? 'Сад собран' : 'Урожай собран',
+    '<div class="stars">' +
+      stars(result.stars) +
+      '</div>' +
+      reward +
+      (result.tip ? '<p class="small">В том числе 15 монет за заказ</p>' : '') +
+      (result.gift && !daily() && save.run.level % 45 === 0 && !last
+        ? '<p>Новый фон · ' + seasons[season(save.run.level + 1)] + '</p>'
+        : '') +
+      (result.gift ? '<p>Подарок · ' + toolNames[result.gift] + ' +1</p>' : '') +
+      (!daily() && save.run.level % CHAPTER === 0
+        ? '<div class="chapter-art"><i>' +
+          fruitIcon(stickers[chapter(save.run.level)]) +
+          '</i>Наклейка в саду · ' +
+          fruitNames[stickers[chapter(save.run.level)]] +
+          '</div>'
+        : '') +
+      action('next', label) +
+      action('replay', 'Сыграть ещё', 'blue'),
+    {
+      next: () => (daily() ? go(save.savedCampaign?.level || 1) : last ? map() : go(save.run.level + 1)),
+      replay: () => go(save.run.level),
+    },
+    false
+  )
 }
 function failure() {
-  show('Лоток заполнен','<p>Освободите место или попробуйте собрать урожай заново.</p>'+
-    (save.run.previous?action('undo','Отменить ход · '+save.boosters.undo,'blue'):'')+
-    action('magic','Собрать тройку · '+save.boosters.magic,'violet')+
-    action('again','Начать заново'),{undo:()=>use('undo'),magic:()=>use('magic'),again:()=>go(save.run.level)},false)
+  show(
+    'Лоток заполнен',
+    '<p>Освободите место или попробуйте собрать урожай заново.</p>' +
+      (save.run.previous ? action('undo', 'Отменить ход · ' + save.boosters.undo, 'blue') : '') +
+      action('magic', 'Собрать тройку · ' + save.boosters.magic, 'violet') +
+      action('again', 'Начать заново'),
+    { undo: () => use('undo'), magic: () => use('magic'), again: () => go(save.run.level) },
+    false
+  )
 }
 
-function shop(message='') {
-  const handlers={}
-  let html='<div class="stat">'+icon('coin')+save.coins+'</div>'
-  for(const [name,cost] of Object.entries(costs)) {
-    html+='<div class="shoprow"><span class="tilebtn '+colors[name]+'" data-count="'+save.boosters[name]+'">'+icon(name)+'</span>'+
-      '<div>'+toolNames[name]+'<div class="small">'+toolHints[name]+'</div></div>'+
-      action(name,cost+' '+icon('coin'))+'</div>'
-    handlers[name]=()=>{
-      if (save.coins<cost) return shop('Не хватает монет. Соберите больше звёзд!')
+function shop(message = '') {
+  const handlers = {}
+  let html = '<div class="stat">' + icon('coin') + save.coins + '</div>'
+  for (const [name, cost] of Object.entries(costs)) {
+    html +=
+      '<div class="shoprow"><span class="tilebtn ' +
+      colors[name] +
+      '" data-count="' +
+      save.boosters[name] +
+      '">' +
+      icon(name) +
+      '</span>' +
+      '<div>' +
+      toolNames[name] +
+      '<div class="small">' +
+      toolHints[name] +
+      '</div></div>' +
+      action(name, cost + ' ' + icon('coin')) +
+      '</div>'
+    handlers[name] = () => {
+      if (save.coins < cost) return shop('Не хватает монет. Соберите больше звёзд')
       save.boosters[name]++
-      save.coins-=cost
+      save.coins -= cost
       persist(true)
       update()
-      shop('Получено +1 · '+toolNames[name])
+      shop('Получено +1 · ' + toolNames[name])
     }
   }
   if (sdk.ad && !sdk.golden) {
-    html+=action('ad','Смотреть рекламу · +40 '+icon('coin'),'blue')
-    handlers.ad=()=>external(async()=>{
-      if (!await sdk.ad()) return 'Просмотр не завершён'
-      save.coins+=40
-      persist(true)
-      return 'Получено 40 монет'
-    })
+    html += action('ad', 'Смотреть рекламу · +40 ' + icon('coin'), 'blue')
+    handlers.ad = () =>
+      external(async () => {
+        if (!(await sdk.ad())) return 'Просмотр не завершён'
+        save.coins += 40
+        persist(true)
+        return 'Получено 40 монет'
+      })
   }
-  if (sdk.golden) html+='<p>Золотой лоток активен</p>'
+  if (sdk.golden) html += '<p>Золотой лоток активен</p>'
   else if (sdk.product) {
-    html+='<p class="small">Золотой лоток навсегда добавит восьмое место и уберёт предложение рекламы.</p>'+
-      action('gold','Золотой лоток · <span id="price"></span>','violet')
-    handlers.gold=()=>external(async()=>(await sdk.buy())?'Золотой лоток активен':'Покупка не завершена')
+    html +=
+      '<p class="small">Золотой лоток навсегда добавит восьмое место и уберёт предложение рекламы.</p>' +
+      action('gold', 'Золотой лоток · <span id="price"></span>', 'violet')
+    handlers.gold = () =>
+      external(async () => ((await sdk.buy()) ? 'Золотой лоток активен' : 'Покупка не завершена'))
   }
-  show('Магазин',html+'<p class="small" role="status">'+(message||'Покупка добавит один бонус')+'</p>'+action('back','К игре'),{...handlers,back:hide})
+  show(
+    'Магазин',
+    html +
+      '<p class="small" role="status">' +
+      (message || 'Покупка добавит один бонус') +
+      '</p>' +
+      action('back', 'К игре'),
+    { ...handlers, back: hide }
+  )
   if ($('price')) {
-    $('price').textContent=sdk.product.price
-    const src=sdk.product.getPriceCurrencyImage?.('small')
+    $('price').textContent = sdk.product.price
+    const src = sdk.product.getPriceCurrencyImage?.('small')
     if (src) {
-      const img=new Image()
-      img.alt=''
-      img.src=src
+      const img = new Image()
+      img.alt = ''
+      img.src = src
       $('price').append(img)
     }
   }
 }
 async function external(fn) {
-  pause('external',true)
+  pause('external', true)
   let result
-  try { result=await fn() } catch { result='Действие отменено или недоступно' }
-  finally { pause('external',false) }
+  try {
+    result = await fn()
+  } catch {
+    result = 'Действие отменено или недоступно'
+  } finally {
+    pause('external', false)
+  }
   update()
   shop(result)
 }
 
 async function boot() {
   paintIcons()
-  ;[sdk] = await Promise.all([connect(pause),decoded,document.fonts.ready])
-  ;({state:save,persist}=storage(sdk))
-  draw=createBoard($('stage'),select,()=>toast('Сначала снимите плитки сверху'))
-  cells=layout(save.run.level)
-  $('sound').onclick=()=>{save.sound=!save.sound;if(save.sound)unlock();persist();update();play()}
-  $('settings').onclick=()=>{play();settings()}
-  $('shop').onclick=()=>{play();shop()}
-  $('heading').onclick=$('map').onclick=()=>{play();map()}
-  Object.keys(costs).forEach(k=>$(k).onclick=()=>use(k))
-  window.addEventListener('keydown',e=>{
+  ;[sdk] = await Promise.all([connect(pause), decoded, document.fonts.ready])
+  ;({ state: save, persist, dispose } = storage(sdk))
+  draw = createBoard($('stage'), select, (mark) =>
+    toast(
+      mark === 'lock'
+        ? 'Нужна плитка с ключом'
+        : mark === 'ice'
+          ? 'Собирайте тройки, чтобы растопить лёд'
+          : 'Сначала снимите плитки сверху'
+    )
+  )
+  cells = layout(save.run.level)
+  $('sound').onclick = () => {
+    save.sound = !save.sound
+    if (save.sound) unlock()
+    persist()
+    update()
+    play()
+  }
+  $('settings').onclick = () => {
+    play()
+    settings()
+  }
+  $('shop').onclick = () => {
+    play()
+    shop()
+  }
+  $('heading').onclick = $('map').onclick = () => {
+    play()
+    map()
+  }
+  Object.keys(costs).forEach((k) => ($(k).onclick = () => use(k)))
+  window.addEventListener('keydown', (e) => {
     if (modal.open || busy || e.repeat || pauses.size) return
-    if (e.key==='Escape') settings()
-    if (e.key==='m') $('sound').click()
+    if (e.key === 'Escape') settings()
+    if (e.key === 'm') $('sound').click()
   })
-  $('game').hidden=false
-  $('loading').hidden=true
-  pause('visibility',document.hidden)
+  $('game').hidden = false
+  $('loading').hidden = true
+  pause('visibility', document.hidden)
   update(true)
   if (finished() || full()) hide()
   sdk.ready()
+  pause('loading', false)
 }
-boot().catch(error=>{
+boot().catch((error) => {
   console.error(error)
-  $('loading').textContent='Не удалось загрузить сад. Обновите страницу.'
+  $('loading').textContent = 'Не удалось загрузить сад. Обновите страницу.'
 })

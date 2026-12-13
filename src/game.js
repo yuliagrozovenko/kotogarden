@@ -1,9 +1,47 @@
-export const fruitNames = ['Клубника', 'Виноград', 'Лимон', 'Вишня', 'Морковь', 'Яблоко',
-  'Черника', 'Арбуз', 'Тыква', 'Груша', 'Грибы', 'Кукуруза']
-export const gardens = ['Яблочный дворик', 'Ягодная опушка', 'Дачные грядки', 'Лимонная роща',
-  'Виноградный склон', 'Арбузная поляна', 'Тыквенный луг', 'Лесная тропка']
-export const stickers = [5, 0, 4, 2, 1, 7, 8, 10]
-export const LEVELS = gardens.length * 6
+export const fruitNames = [
+  'Клубника',
+  'Виноград',
+  'Лимон',
+  'Вишня',
+  'Морковь',
+  'Яблоко',
+  'Черника',
+  'Арбуз',
+  'Тыква',
+  'Груша',
+  'Грибы',
+  'Кукуруза',
+]
+export const gardens = [
+  'Яблочный дворик',
+  'Ягодная опушка',
+  'Дачные грядки',
+  'Лимонная роща',
+  'Виноградный склон',
+  'Арбузная поляна',
+  'Тыквенный луг',
+  'Лесная тропка',
+  'Снежная вишня',
+  'Грушевый цвет',
+  'Кукурузный луг',
+  'Черничная поляна',
+]
+export const stickers = [5, 0, 4, 2, 1, 7, 8, 10, 3, 9, 11, 6]
+export const CHAPTER = 15
+export const LEVELS = gardens.length * CHAPTER
+export const chapter = (level) => Math.floor((level - 1) / CHAPTER)
+export const season = (level) => (level > LEVELS ? level % 4 : Math.floor(chapter(level) / 3))
+export const seasons = ['Лето', 'Осень', 'Зима', 'Весна']
+export function traits(level) {
+  const boss = level % CHAPTER === 0
+  return {
+    leaves: level >= 6 && (boss || [0, 1].includes(level % 6)),
+    ice: level >= 9 && (boss || [1, 4].includes(level % 5)),
+    gate: level >= 16 && (boss || [0, 2].includes(level % 4)),
+    order: level > 2 && level <= LEVELS && (boss || level % 3 === 0),
+    boss,
+  }
+}
 export const costs = { undo: 25, shuffle: 35, magic: 50 }
 export const slotCount = 7
 
@@ -29,124 +67,267 @@ function shuffled(values, rand) {
 }
 
 // Rows use half-tile offsets between floors. Every tile knows which pieces cover it.
-const base = [5,7,7,7,5]
+const base = [5, 7, 7, 7, 5]
 const shapes = [
-  [base, [4,4]],
-  [[3,5,7,5,3], [4,6,6,4], [3,3,3]],
-  [base, [4,6,6,4], [3,5,3]],
-  [[7,5,3,5,7], [4,2,2,4], [3,1,3]],
-  [[5,7,5,7,5], [6,4,4,6], [3,3,3]],
-  [[7,7,7,7,7], [6,6,6,6], [5,3,5]],
-  [[3,7,7,7,3], [4,6,6,4], [3,5,3]],
-  [[5,7,7,7,5], [6,6,6,6], [5,5,5]],
-  [[7,5,7,5,7], [4,4,4,4], [1,3,1]],
-  [[7,7,5,7,7], [6,4,4,6], [3,3,3]],
+  [base, [4, 4]],
+  [
+    [3, 5, 7, 5, 3],
+    [4, 6, 6, 4],
+    [3, 3, 3],
+  ],
+  [base, [4, 6, 6, 4], [3, 5, 3]],
+  [
+    [7, 5, 3, 5, 7],
+    [4, 2, 2, 4],
+    [3, 1, 3],
+  ],
+  [
+    [5, 7, 5, 7, 5],
+    [6, 4, 4, 6],
+    [3, 3, 3],
+  ],
+  [
+    [7, 7, 7, 7, 7],
+    [6, 6, 6, 6],
+    [5, 3, 5],
+  ],
+  [
+    [3, 7, 7, 7, 3],
+    [4, 6, 6, 4],
+    [3, 5, 3],
+  ],
+  [
+    [5, 7, 7, 7, 5],
+    [6, 6, 6, 6],
+    [5, 5, 5],
+  ],
+  [
+    [7, 5, 7, 5, 7],
+    [4, 4, 4, 4],
+    [1, 3, 1],
+  ],
+  [
+    [7, 7, 5, 7, 7],
+    [6, 4, 4, 6],
+    [3, 3, 3],
+  ],
+  [
+    [7, 7, 5, 3, 1],
+    [6, 4, 2, 2],
+    [5, 3, 1],
+  ],
+  [
+    [1, 3, 7, 5, 3],
+    [2, 4, 6, 4],
+    [1, 3, 3],
+  ],
+  [
+    [5, 7, 3, 7, 5],
+    [6, 4, 4, 6],
+    [5, 1, 5],
+  ],
+  [
+    [5, 3, 7, 3, 5],
+    [4, 6, 6, 4],
+    [3, 5, 3],
+  ],
+  [
+    [3, 5, 7, 7, 7],
+    [4, 6, 6, 6],
+    [3, 5, 5],
+  ],
+  [
+    [7, 7, 7, 5, 3],
+    [6, 6, 4, 4],
+    [5, 5, 3],
+  ],
 ]
 export function layout(level) {
   const difficulty = level > LEVELS ? 27 : level
-  const pattern = level === 1 ? 0 : 1 + (level * 7 + Math.floor(level/9)) % (shapes.length - 1)
+  const pattern = level === 1 ? 0 : 1 + ((level * 7 + chapter(level) * 4) % (shapes.length - 1))
   const rows = shapes[pattern].slice(0, difficulty < 5 ? 2 : 3)
-  if (difficulty >= 15) rows.push(difficulty < 30 ? [2,2] : [4,4])
+  const random = rng(Math.imul(level, 19589))
+  if (difficulty >= 15 && level % 5 !== 2)
+    rows.push(
+      [
+        [2, 2],
+        [4, 2],
+        [2, 4],
+        [4, 4],
+      ][level % 4]
+    )
+  if (difficulty >= 30 && level % 5 === 0) rows.push([[3], [1], [1, 3, 1]][chapter(level) % 3])
   const cells = []
-  rows.forEach((layer, z) => layer.forEach((width, row) => {
-    for (let col = 0; col < width; col++) {
-      const x = col - (width - 1) / 2
-      const y = row - (layer.length - 1) / 2
-      if (z && !cells.some(c => c.z === z - 1 && Math.abs(x-c.x) < 1 && Math.abs(y-c.y) < 1)) continue
-      cells.push({ x, y, z })
-    }
-  }))
-  const excess = cells.length % 3
-  if (excess === 1) cells.splice(cells.findIndex(c => !c.x && !c.y), 1)
-  if (excess === 2) { cells.splice(rows[0][0]-1, 1); cells.shift() }
-  cells.forEach(cell => {
-    cell.above = cells.flatMap((c, i) => c.z > cell.z &&
-      Math.abs(c.x - cell.x) < 1 && Math.abs(c.y - cell.y) < 1 ? [i] : [])
+  rows.forEach((layer, z) =>
+    layer.forEach((width, row) => {
+      const gap = difficulty >= 5 && z > 0 && width >= 3 && random() < 0.32
+      for (let col = 0; col < width; col++) {
+        const x = col - (width - 1) / 2
+        const y = row - (layer.length - 1) / 2
+        if (gap && Math.abs(x) < 1) continue
+        if (z && !cells.some((c) => c.z === z - 1 && Math.abs(x - c.x) < 1 && Math.abs(y - c.y) < 1)) continue
+        cells.push({ x, y, z })
+      }
+    })
+  )
+  // Only trim from the top, so a lower tile never disappears under a floating one.
+  while (cells.length % 3) cells.pop()
+  cells.forEach((cell) => {
+    cell.above = cells.flatMap((c, i) =>
+      c.z > cell.z && Math.abs(c.x - cell.x) < 1 && Math.abs(c.y - cell.y) < 1 ? [i] : []
+    )
   })
+  const { ice, gate } = traits(level)
+  if (ice || gate) {
+    // Place locks after the key in the constructive solution. Frost starts
+    // beyond a whole batch of three matches per step, on bottom tiles only.
+    const path = route(
+      cells.map(() => 0),
+      cells,
+      dealRandom(level, 0)
+    )
+    if (gate) {
+      const key = path[0]
+      cells[key].key = true
+      for (const id of path.slice(1, 5)) cells[id].requires = key
+    }
+    if (ice) {
+      const steps = difficulty >= 45 ? 4 : 2
+      const eligible = path.slice(steps === 4 ? 18 : 9).filter((id) => cells[id].z === 0)
+      eligible.sort((a, b) => cells[a].above.length - cells[b].above.length)
+      for (const id of eligible.slice(0, 5)) cells[id].frost = steps
+    }
+  }
   return cells
 }
 
+export function blocked(r, cells, id, found = r.board.length / 3 - remaining(r)) {
+  const cell = cells[id]
+  if (!cell || r.board[id] < 0) return 'gone'
+  if (!free(cells, r.board, id)) return 'covered'
+  if (r.mixes) return ''
+  if (cell.requires !== undefined && r.board[cell.requires] >= 0) return 'lock'
+  if (cell.frost > found) return 'ice'
+  return ''
+}
+
 export function free(cells, board, i) {
-  return board[i] >= 0 && !cells[i].above.some(n => board[n] >= 0)
+  return board[i] >= 0 && !cells[i].above.some((n) => board[n] >= 0)
 }
 
 // Deal along a top-down removal path. Finish partial tray groups first. Each
 // subsequent batch interleaves at most three triples (at most six waiting).
-export function deal(run, cells) {
-  const random = rng(Math.imul(run.level, 7919) + Math.imul(run.mixes, 104729))
-  const work = run.board.slice()
+const dealRandom = (level, mixes) => rng(Math.imul(level, 7919) + Math.imul(mixes, 104729))
+function route(board, cells, random) {
+  const work = board.slice()
   const solution = []
-  while (work.some(f => f >= 0)) {
-    const open = work.flatMap((_,i) => free(cells, work, i) ? [i] : [])
+  while (work.some((f) => f >= 0)) {
+    const open = work.flatMap((_, i) => (free(cells, work, i) ? [i] : []))
     const id = open[Math.floor(random() * open.length)]
     solution.push(id)
     work[id] = -1
   }
-  const count = f => run.board.filter(v => v === f).length
+  return solution
+}
+
+export function deal(run, cells) {
+  const random = dealRandom(run.level, run.mixes)
+  const solution = route(run.board, cells, random)
+  const count = (f) => run.board.filter((v) => v === f).length
   const order = []
-  const groups = [], singles = []
+  const groups = [],
+    singles = []
   for (let f = 0; f < fruitNames.length; f++) {
     const amount = count(f)
     if (amount % 3 === 1) order.push(f)
-    if (amount % 3 === 2) singles.push(f,f)
-    for (let i = 0; i < Math.floor(amount/3); i++) groups.push(f)
+    if (amount % 3 === 2) singles.push(f, f)
+    for (let i = 0; i < Math.floor(amount / 3); i++) groups.push(f)
   }
   order.push(...singles)
   const batch = run.level <= 2 ? 1 : run.level <= 10 ? 2 : 3
   const colors = shuffled(groups, random)
   for (let i = 0; i < colors.length; i += batch) {
-    order.push(...shuffled(colors.slice(i, i + batch).flatMap(f => [f,f,f]), random))
+    order.push(
+      ...shuffled(
+        colors.slice(i, i + batch).flatMap((f) => [f, f, f]),
+        random
+      )
+    )
   }
-  solution.forEach((id, i) => { run.board[id] = order[i] })
+  solution.forEach((id, i) => {
+    run.board[id] = order[i]
+  })
   return solution
 }
 
 export function start(level) {
   const cells = layout(level)
-  const palette = [0,1,2,5,6,4,7,3,8,9,10,11]
-  const kinds = Math.min(12, 6 + Math.floor(level / 4))
-  const board = cells.map((_, i) => palette[Math.floor(i/3) % kinds])
+  const palette = [0, 1, 2, 5, 6, 4, 7, 3, 8, 9, 10, 11]
+  const kinds = Math.min(12, 6 + Math.floor(level / 4)) - (level > 16 && level % 5 === 2 ? 3 : 0)
+  if (level > 4) {
+    const favorite = stickers[chapter(level)] ?? 0
+    const index = palette.indexOf(favorite)
+    ;[palette[0], palette[index]] = [palette[index], palette[0]]
+  }
+  const board = cells.map((_, i) => palette[Math.floor(i / 3) % kinds])
   const run = { level, board, tray: [], previous: null, assists: 0, mixes: 0 }
-  deal(run, cells)
+  const solution = deal(run, cells)
+  if (traits(level).order) {
+    run.target = board[solution[0]]
+    run.delivered = false
+  }
   return run
 }
 
 export function remaining(run) {
-  return (run.board.filter(f => f >= 0).length + run.tray.length) / 3
+  return (run.board.filter((f) => f >= 0).length + run.tray.length) / 3
 }
 
 export function pick(run, cells, id, capacity = slotCount) {
-  if (!Number.isInteger(id) || !free(cells, run.board, id) || run.tray.length >= capacity) return null
+  if (!Number.isInteger(id) || blocked(run, cells, id) || run.tray.length >= capacity) return null
   const fruit = run.board[id]
   run.previous = { id, fruit, tray: [...run.tray] }
+  if (run.target !== undefined) run.previous.delivered = run.delivered
   run.board[id] = -1
   let slot = run.tray.lastIndexOf(fruit) + 1
   if (!slot) slot = run.tray.length
   run.tray.splice(slot, 0, fruit)
-  const matched = run.tray.filter(f => f === fruit).length === 3
-  if (matched) run.tray.splice(slot - 2, 3)
+  const matched = run.tray.filter((f) => f === fruit).length === 3
+  if (matched) {
+    run.tray.splice(slot - 2, 3)
+    deliver(run, fruit)
+  }
   return { fruit, slot, matched }
+}
+
+function deliver(run, f) {
+  if (f === run.target && run.board.length / 3 - remaining(run) <= 5) run.delivered = true
 }
 
 export function assist(run, cells, name, capacity = slotCount) {
   if (name === 'undo') {
     if (!run.previous) return false
-    const {id, fruit, tray} = run.previous
+    const { id, fruit, tray } = run.previous
     run.board[id] = fruit
     run.tray = tray
+    if (run.target !== undefined) run.delivered = run.previous.delivered
   } else if (name === 'shuffle') {
     if (run.tray.length >= capacity) return false
     run.mixes++
     deal(run, cells)
   } else if (name === 'magic') {
-    const target = run.tray.find((f,i,a) => a.indexOf(f) !== i) ?? run.tray[0] ??
-      run.board.findLast(f => f !== -1)
+    const target =
+      run.tray.find((f, i, a) => a.indexOf(f) !== i) ?? run.tray[0] ?? run.board.findLast((f) => f !== -1)
     if (target === undefined) return false
-    run.tray = run.tray.filter(f => f !== target)
-    let needed = run.board.filter(f => f === target).length % 3 || 3
+    run.tray = run.tray.filter((f) => f !== target)
+    let needed = run.board.filter((f) => f === target).length % 3 || 3
     for (let i = run.board.length - 1; i >= 0 && needed; i--) {
-      if (run.board[i] === target) { run.board[i] = -1; needed-- }
+      if (run.board[i] === target) {
+        run.board[i] = -1
+        needed--
+      }
     }
+    deliver(run, target)
   } else return false
   run.assists++
   run.previous = null
@@ -154,8 +335,18 @@ export function assist(run, cells, name, capacity = slotCount) {
 }
 
 export function fresh() {
-  return { v: 1, updated: 0, stars: [], daily: 0, coins: 100, boosters: {undo: 3, shuffle: 3, magic: 3},
-    sound: true, music: false, run: start(1), savedCampaign: null }
+  return {
+    v: 1,
+    updated: 0,
+    stars: [],
+    daily: 0,
+    coins: 100,
+    boosters: { undo: 3, shuffle: 3, magic: 3 },
+    sound: true,
+    music: false,
+    run: start(1),
+    savedCampaign: null,
+  }
 }
 
 export function complete(save) {
@@ -163,31 +354,59 @@ export function complete(save) {
   if (remaining(run) !== 0) return null
   const stars = run.assists === 0 ? 3 : run.assists <= 2 ? 2 : 1
   const daily = run.level > LEVELS
-  const previous = daily ? Number(save.daily >= run.level) * 3 : save.stars[run.level-1] || 0
-  const coins = daily ? (previous ? 0 : 60) : Math.max(0, stars-previous) * 10
+  const previous = daily ? Number(save.daily >= run.level) * 3 : save.stars[run.level - 1] || 0
+  const tip = !previous && run.delivered ? 15 : 0
+  const coins = daily ? (previous ? 0 : 60) : Math.max(0, stars - previous) * 10 + tip
+  let gift
+  if (!previous && (daily || run.level % 5 === 0)) {
+    gift = daily
+      ? ['undo', 'shuffle', 'magic'][run.level % 3]
+      : ['magic', 'undo', 'shuffle'][(run.level / 5) % 3]
+    save.boosters[gift]++
+  }
   save.coins += coins
   if (daily) save.daily = Math.max(run.level, save.daily)
-  else save.stars[run.level-1] = Math.max(stars, previous)
-  return { coins, stars }
+  else save.stars[run.level - 1] = Math.max(stars, previous)
+  return { coins, stars, gift, tip }
 }
 
-const natural = n => Number.isSafeInteger(n) && n >= 0
-const isFruit = n => natural(n) && n < fruitNames.length
+const natural = (n) => Number.isSafeInteger(n) && n >= 0
+const isFruit = (n) => natural(n) && n < fruitNames.length
 function validRun(r, unlocked) {
-  if (!r || !natural(r.level) || !r.level || (r.level > unlocked && (r.level < 20260101 || r.level > 99991231)) ||
-    !natural(r.assists) || !natural(r.mixes) || !Array.isArray(r.board) ||
-    r.board.length !== layout(r.level).length || !r.board.every(f => f === -1 || isFruit(f)) ||
-    !Array.isArray(r.tray) || r.tray.length > 8 || !r.tray.every(isFruit)) return false
+  if (
+    !r ||
+    !natural(r.level) ||
+    !r.level ||
+    (r.level > unlocked && (r.level < 20260101 || r.level > 99991231)) ||
+    !natural(r.assists) ||
+    !natural(r.mixes) ||
+    !Array.isArray(r.board) ||
+    r.board.length !== layout(r.level).length ||
+    !r.board.every((f) => f === -1 || isFruit(f)) ||
+    !Array.isArray(r.tray) ||
+    r.tray.length > 8 ||
+    !r.tray.every(isFruit)
+  )
+    return false
+  if (traits(r.level).order && (!isFruit(r.target) || typeof r.delivered !== 'boolean')) return false
+  if (!traits(r.level).order && (r.target !== undefined || r.delivered !== undefined)) return false
   const valid = fruitNames.every((_, f) => {
-    const count = r.tray.filter(x => x === f).length
-    return count < 3 && (count + r.board.filter(x => x === f).length) % 3 === 0
+    const count = r.tray.filter((x) => x === f).length
+    return count < 3 && (count + r.board.filter((x) => x === f).length) % 3 === 0
   })
   if (!valid) return false
   if (r.previous) {
-    const {id, fruit, tray} = r.previous
-    if (!natural(id) || r.board[id] !== -1 || !isFruit(fruit) || !Array.isArray(tray) ||
-      tray.length > 7 || !tray.every(isFruit)) return false
-    const before = {...r, tray: [...tray], board: [...r.board]}
+    const { id, fruit, tray } = r.previous
+    if (
+      !natural(id) ||
+      r.board[id] !== -1 ||
+      !isFruit(fruit) ||
+      !Array.isArray(tray) ||
+      tray.length > 7 ||
+      !tray.every(isFruit)
+    )
+      return false
+    const before = { ...r, tray: [...tray], board: [...r.board] }
     before.board[id] = fruit
     if (!pick(before, layout(r.level), id, 8) || before.tray.join() !== r.tray.join()) return false
   }
@@ -197,13 +416,29 @@ function validRun(r, unlocked) {
 export function readSave(raw) {
   try {
     const s = typeof raw === 'string' ? JSON.parse(raw) : raw
-    if (s?.v !== 1 || !Array.isArray(s.stars) || s.stars.length > LEVELS ||
-      !s.stars.every(n => [1,2,3].includes(n)) || !natural(s.updated) || !natural(s.coins) ||
-      !natural(s.daily) || !Object.keys(costs).every(k => natural(s.boosters?.[k])) ||
-      typeof s.sound !== 'boolean' || typeof s.music !== 'boolean') return null
+    if (
+      s?.v !== 1 ||
+      !Array.isArray(s.stars) ||
+      s.stars.length > LEVELS ||
+      !s.stars.every((n) => [1, 2, 3].includes(n)) ||
+      !natural(s.updated) ||
+      !natural(s.coins) ||
+      !natural(s.daily) ||
+      !Object.keys(costs).every((k) => natural(s.boosters?.[k])) ||
+      typeof s.sound !== 'boolean' ||
+      typeof s.music !== 'boolean'
+    )
+      return null
     const unlocked = Math.min(LEVELS, s.stars.length + 1)
-    if (!validRun(s.run, unlocked) || (s.savedCampaign && (!validRun(s.savedCampaign, unlocked) ||
-      s.savedCampaign.level > LEVELS))) return null
+    if (s.theme != null && (!natural(s.theme) || s.theme > Math.min(3, Math.floor(s.stars.length / 45))))
+      return null
+    if (
+      !validRun(s.run, unlocked) ||
+      (s.savedCampaign && (!validRun(s.savedCampaign, unlocked) || s.savedCampaign.level > LEVELS))
+    )
+      return null
     return s
-  } catch { return null }
+  } catch {
+    return null
+  }
 }
