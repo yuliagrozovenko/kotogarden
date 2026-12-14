@@ -233,12 +233,13 @@ function route(board, cells, random) {
 export function deal(run, cells) {
   const random = dealRandom(run.level, run.mixes)
   const solution = route(run.board, cells, random)
-  const count = (f) => run.board.filter((v) => v === f).length
+  const counts = Array(fruitNames.length).fill(0)
+  for (const fruit of run.board) if (fruit >= 0) counts[fruit]++
   const order = []
   const groups = [],
     singles = []
   for (let f = 0; f < fruitNames.length; f++) {
-    const amount = count(f)
+    const amount = counts[f]
     if (amount % 3 === 1) order.push(f)
     if (amount % 3 === 2) singles.push(f, f)
     for (let i = 0; i < Math.floor(amount / 3); i++) groups.push(f)
@@ -381,13 +382,14 @@ function validRun(r, unlocked) {
     !natural(r.assists) ||
     !natural(r.mixes) ||
     !Array.isArray(r.board) ||
-    r.board.length !== layout(r.level).length ||
     !r.board.every((f) => f === -1 || isFruit(f)) ||
     !Array.isArray(r.tray) ||
     r.tray.length > 8 ||
     !r.tray.every(isFruit)
   )
     return false
+  const cells = layout(r.level)
+  if (r.board.length !== cells.length) return false
   if (traits(r.level).order && (!isFruit(r.target) || typeof r.delivered !== 'boolean')) return false
   if (!traits(r.level).order && (r.target !== undefined || r.delivered !== undefined)) return false
   const valid = fruitNames.every((_, f) => {
@@ -407,8 +409,17 @@ function validRun(r, unlocked) {
     )
       return false
     const before = { ...r, tray: [...tray], board: [...r.board] }
+    if (r.target !== undefined) {
+      if (typeof r.previous.delivered !== 'boolean') return false
+      before.delivered = r.previous.delivered
+    }
     before.board[id] = fruit
-    if (!pick(before, layout(r.level), id, 8) || before.tray.join() !== r.tray.join()) return false
+    if (
+      !pick(before, cells, id, 8) ||
+      before.tray.join() !== r.tray.join() ||
+      before.delivered !== r.delivered
+    )
+      return false
   }
   return true
 }

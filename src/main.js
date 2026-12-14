@@ -199,7 +199,8 @@ function update(animate = false) {
       ? '<div class="slot"></div>'
       : '<div class="slot filled" aria-label="' + fruitNames[f] + '">' + fruitIcon(f) + '</div>'
   }).join('')
-  for (const [k, v] of Object.entries(save.boosters)) {
+  for (const k of Object.keys(costs)) {
+    const v = save.boosters[k]
     $(k).querySelector('span').dataset.count = v || '+'
     $(k).title = toolHints[k]
     $(k).setAttribute('aria-label', toolNames[k] + ' · ' + v)

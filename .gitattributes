@@ -4,3 +4,4 @@
 *.jpg binary
 *.zip binary
 release/Kotogarden.html binary
+release/** linguist-generated=true

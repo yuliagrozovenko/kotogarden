@@ -1,13 +1,10 @@
-import { chromium } from 'playwright-core'
+import { launchBrowser } from './browser.mjs'
 import { readFile, mkdir } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
 import assert from 'node:assert/strict'
 import { start, deal, layout, fresh, LEVELS } from '../src/game.js'
 
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
-  args: ['--enable-unsafe-swiftshader'],
-})
+const browser = await launchBrowser()
 const errors = []
 async function open(
   mode,
@@ -241,7 +238,8 @@ try {
         const buttons = document.querySelectorAll('.targets button')
         for (const id of ids) buttons[id].click()
       }, ids.slice(1))
-      await p.waitForSelector(act('next'))
+      assert.equal(await p.locator(tiles + ':visible').count(), 0)
+      await p.waitForSelector(act('next'), { timeout: 20000 })
       assert.equal(await p.textContent('#modal-title'), 'Сад собран')
       await p.click(act('next'))
       assert.equal(await p.locator('.level:disabled').count(), 0)

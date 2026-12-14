@@ -142,3 +142,14 @@ test('Замок открывается ключом и возвращается
   assert.ok(assist(r, c, 'shuffle'))
   solve(r, c)
 })
+test('Восстановление хода не позволяет изменить статус заказа при отмене', () => {
+  const save = fresh()
+  save.stars = [3, 3]
+  save.run = start(3)
+  const cells = layout(3)
+  const ids = deal(save.run, cells)
+  assert.ok(pick(save.run, cells, ids[0]))
+  assert.deepEqual(readSave(JSON.stringify(save)), save)
+  save.run.previous.delivered = true
+  assert.equal(readSave(save), null)
+})
