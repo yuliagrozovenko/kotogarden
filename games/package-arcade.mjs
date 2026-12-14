@@ -1,35 +1,39 @@
 import { readFile, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import { zipSync } from 'fflate'
 import assert from 'node:assert/strict'
+import { projects } from './projects.mjs'
 
-const root = new URL('./', import.meta.url)
-const read = (name) => readFile(new URL(name, root))
-let html = String(await read('index.html'))
+const root = import.meta.dirname
+// With an argument, read only the four sibling repositories' release and promo files.
+const external = process.argv[2] && resolve(process.argv[2])
+const source = ({ dir, name }) => (external ? join(external, name) : resolve(root, dir))
+let html = String(await readFile(join(root, 'index.html')))
 const files = {}
-for (const [dir, file] of [
-  ['../', 'Kotogarden'],
-  ['./guild-isles/', 'GuildIsles'],
-  ['./neon-run/', 'NeonRun'],
-  ['./sunrift/', 'Sunrift'],
-]) {
-  const name = file + '.html'
-  files[name] = await read(dir + 'release/' + name)
-  html = html.replace('href="' + dir + '"', 'href="' + name + '"')
+for (const project of projects) {
+  files[project.html] = await readFile(join(source(project), 'release', project.html))
+  html = html.replace('href="' + project.dir + '"', 'href="' + project.html + '"')
 }
 for (const [_, path] of html.matchAll(/src="(.+?\.jpg)"/g)) {
-  const name = 'art/' + path.replace('../', 'kotogarden/').replace('./', '').replace('/promo/', '-')
-  files[name] = await read(path)
+  const project = projects.find(({ dir }) => path.startsWith(dir + 'promo/'))
+  assert.ok(project, path)
+  const relative = path.slice(project.dir.length)
+  const name = 'art/' + project.name + '-' + relative.slice('promo/'.length)
+  files[name] = await readFile(join(source(project), relative))
   html = html.replace(path, name)
 }
-const font = './neon-run/node_modules/@fontsource/russo-one/'
 for (const range of ['cyrillic', 'latin']) {
-  const name = 'russo-one-' + range + '-400-normal.woff2'
-  files['art/' + name] = await read(font + 'files/' + name)
-  html = html.replace(font + 'files/' + name, 'art/' + name)
+  const name = 'art/russo-one-' + range + '-400-normal.woff2'
+  files[name] = await readFile(join(root, name))
+  html = html.replace('./' + name, name)
 }
-files['art/Russo-One-LICENSE.txt'] = await read(font + 'LICENSE')
+const license = 'art/Russo-One-LICENSE.txt'
+files[license] = await readFile(join(root, license))
 for (const [_, link] of html.matchAll(/(?:href="|src="|url\(')([^"']+)/g)) {
   if (!link.startsWith('data:')) assert.ok(link in files, link)
 }
 files['index.html'] = Buffer.from(html)
-await writeFile(new URL('Arcade.zip', root), zipSync(files, { level: 8, mtime: new Date(2026, 0, 1) }))
+await writeFile(
+  join(external || root, 'Arcade.zip'),
+  zipSync(files, { level: 8, mtime: new Date(2026, 0, 1) })
+)
