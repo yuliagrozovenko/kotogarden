@@ -22,6 +22,11 @@
     sans-serif;
   color: #fff9dd;
   background: #9bdba2;
+  /* Площадка и браузер могут сообщить одну и ту же занятую область. */
+  --safe-top: max(env(safe-area-inset-top, 0px), var(--inset-top, 0px));
+  --safe-right: max(env(safe-area-inset-right, 0px), var(--inset-right, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--inset-bottom, 0px));
+  --safe-left: max(env(safe-area-inset-left, 0px), var(--inset-left, 0px));
   --ink: #6d3519;
   --cream: #fff8df;
   --u: min(1dvh, 1.14vw);
@@ -83,12 +88,22 @@ svg {
   flex-direction: column;
 }
 #game,
-#loading {
+#loading,
+dialog {
   position: fixed;
-  inset: 0;
+  inset: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+}
+#game,
+#loading {
   justify-content: center;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
-    env(safe-area-inset-left);
+}
+/* При повороте учитываем размер доступной части экрана, а не всего окна. */
+#game {
+  container-type: size;
+}
+#game > * {
+  --u: min(1cqh, 1.14cqw);
+  --btn: clamp(43px, 6.6cqh, 70px);
 }
 #loading {
   gap: 12px;
@@ -108,15 +123,15 @@ svg {
 .top {
   display: flex;
   align-items: center;
-  top: max(env(safe-area-inset-top), 3.2dvh);
+  top: 3.2cqh;
   gap: calc(var(--btn) * 0.25);
 }
 .left,
 .garden {
-  left: max(2.4vw, env(safe-area-inset-left));
+  left: 2.4cqw;
 }
 .right {
-  right: max(2.4vw, env(safe-area-inset-right));
+  right: 2.4cqw;
 }
 .wallet,
 .round,
@@ -197,7 +212,7 @@ svg {
     0 0.055em 0 #34640e;
 }
 .garden {
-  top: max(13.4dvh, 67px);
+  top: max(13.4cqh, 67px);
   width: calc(var(--btn) * 1.46);
   font-size: calc(var(--btn) * 0.33);
   text-align: center;
@@ -484,7 +499,7 @@ h1 {
   font-size: var(--u);
 }
 #toast {
-  position: fixed;
+  position: absolute;
   bottom: 23%;
   left: 50%;
   transform: translate(-50%, 10px);
@@ -495,7 +510,7 @@ h1 {
   font-size: clamp(15px, 2.1dvh, 23px);
   text-align: center;
   width: max-content;
-  max-width: 90vw;
+  max-width: 90cqw;
   pointer-events: none;
   z-index: 10;
   opacity: 0;
@@ -523,22 +538,21 @@ button:not(:disabled):not(.targets button):active {
       center,
       left center;
   }
-  :root {
-    --u: min(0.96dvh, 1.33vw);
-  }
 }
 @media (max-aspect-ratio: 9/10) {
   body:before {
     background-size: 100% 100%;
   }
-  :root {
-    --btn: min(11.5vw, clamp(38px, 10.5vw, 63px));
-    --u: min(1.34vw, 0.9dvh);
+}
+@container (max-aspect-ratio: 9/10) {
+  #game > * {
+    --btn: min(11.5cqw, clamp(38px, 10.5cqw, 63px));
+    --u: min(1.34cqw, 0.9cqh);
   }
   .play {
     position: absolute;
-    bottom: max(3dvh, env(safe-area-inset-bottom));
-    height: calc(100% - var(--btn) - 7dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    bottom: 3cqh;
+    height: calc(100% - var(--btn) - 7cqh);
     justify-content: flex-end;
   }
   .heading {
@@ -553,18 +567,18 @@ button:not(:disabled):not(.targets button):active {
   }
   .left,
   .garden {
-    left: 4vw;
+    left: 4cqw;
   }
   .right {
-    right: 4vw;
+    right: 4cqw;
   }
   .top {
-    top: max(2.4dvh, env(safe-area-inset-top));
+    top: 2.4cqh;
   }
   .garden {
-    top: max(2.4dvh, env(safe-area-inset-top));
+    top: 2.4cqh;
     left: 43.5%;
-    width: 13vw;
+    width: 13cqw;
   }
   .garden span {
     width: var(--btn);
@@ -593,7 +607,7 @@ button:not(:disabled):not(.targets button):active {
     width: 70em;
   }
 }
-@media (min-aspect-ratio: 11/20) and (aspect-ratio < 29/50) {
+@container (min-aspect-ratio: 11/20) and (aspect-ratio < 29/50) {
   .heading {
     top: 4.3%;
   }
@@ -602,9 +616,9 @@ button:not(:disabled):not(.targets button):active {
   }
 }
 /* На коротких экранах заголовок и подсказка должны идти друг за другом. */
-@media (min-aspect-ratio: 29/50) and (max-aspect-ratio: 9/10) {
-  :root {
-    --u: min(1.34vw, 0.86dvh);
+@container (min-aspect-ratio: 29/50) and (max-aspect-ratio: 9/10) {
+  #game > * {
+    --u: min(1.34cqw, 0.86cqh);
   }
   .heading {
     position: relative;
@@ -633,13 +647,13 @@ button:not(:disabled):not(.targets button):active {
     margin-top: 0.85em;
   }
 }
-@media (max-height: 500px) and (orientation: landscape) {
-  :root {
-    --btn: clamp(34px, 9dvh, 43px);
-    --u: 0.98dvh;
+@container (max-height: 500px) and (orientation: landscape) {
+  #game > * {
+    --btn: clamp(34px, 9cqh, 43px);
+    --u: 0.98cqh;
   }
   .garden {
-    top: 19dvh;
+    top: 19cqh;
   }
   #tip {
     font-size: 3em;
@@ -658,8 +672,8 @@ button:not(:disabled):not(.targets button):active {
   }
 }
 dialog {
-  width: min(440px, 92vw);
-  max-height: 92dvh;
+  width: min(440px, (100vw - var(--safe-left) - var(--safe-right)) * 0.92);
+  max-height: calc((100dvh - var(--safe-top) - var(--safe-bottom)) * 0.92);
   overflow: auto;
   padding: 24px 20px;
   border: 5px solid #914317;
@@ -844,11 +858,11 @@ dialog .close {
     gap: 4px;
   }
 }
-@media (9/10 < aspect-ratio <= 6/5) {
-  :root {
-    --btn: min(9.6vw, clamp(43px, 6.6dvh, 70px));
+@container (9/10 < aspect-ratio <= 6/5) {
+  #game > * {
+    --btn: min(9.6cqw, clamp(43px, 6.6cqh, 70px));
     /* По бокам поля шириной 72em оставляем место кнопкам и отступам. */
-    --u: min(0.96dvh, calc((95vw - 3 * var(--btn)) / 72));
+    --u: min(0.96cqh, calc((95cqw - 3 * var(--btn)) / 72));
   }
   #tip {
     font-size: 3em;
@@ -951,7 +965,7 @@ body:before {
   align-items: center;
   gap: 0.45em;
   line-height: 1.05;
-  max-width: 95vw;
+  max-width: 95cqw;
 }
 #tip svg {
   width: 1.36em;
@@ -1127,11 +1141,13 @@ body[data-season='3'] #air i {
   dialog {
     padding: 24px 12px 16px;
   }
+}
+@container (max-width: 395px) {
   .tools b {
     font-size: 2.67em;
   }
 }
-@media (max-height: 500px) and (aspect-ratio > 9/10) {
+@container (max-height: 500px) and (aspect-ratio > 9/10) {
   .tools {
     width: max(53em, 222px);
   }

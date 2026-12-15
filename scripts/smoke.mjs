@@ -9,7 +9,7 @@ const browser = await launchBrowser()
 const errors = []
 async function open(
   mode,
-  { flat = false, viewport = { width: 1280, height: 720 }, seed = null, client = 'ok' } = {}
+  { flat = false, viewport = { width: 1280, height: 720 }, seed = null, client = 'ok', insets = null } = {}
 ) {
   const page = await browser.newPage({ viewport, hasTouch: true })
   page.setDefaultTimeout(7500)
@@ -32,12 +32,14 @@ async function open(
     : unzipSync(await readFile('release/' + mode + '.zip'))
   if (!offline) assert.ok('index.html' in zip)
   if (mode === 'vk')
-    await page.addInitScript(() => {
+    await page.addInitScript((initial) => {
       window.vkCalls = []
       window.addEventListener('message', (e) => {
         const { handler, params, type } = e.data
         if (type !== 'vk-connect') return
         window.vkCalls.push(handler)
+        if (initial && handler === 'VKWebAppInit')
+          window.postMessage({ type: 'VKWebAppUpdateConfig', data: { insets: initial } }, '*')
         window.postMessage(
           {
             type: handler + 'Result',
@@ -46,7 +48,7 @@ async function open(
           '*'
         )
       })
-    })
+    }, insets)
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url())
     const file = url.pathname.slice(1)
@@ -61,7 +63,8 @@ async function open(
         auth:{openAuthDialog:async()=>{if(window.cancelLogin)throw new Error('Cancel');localStorage.auth='true'}},
         getPlayer:async()=>({getUniqueID:()=>localStorage.auth?'123':'guest',getName:()=>'Кира',
           isAuthorized:()=>!!localStorage.auth,
-          getData:async()=>localStorage.auth?window.account||{}:{},setData:async()=>calls.push('save')}),
+          getData:async()=>localStorage.auth?window.account||{}:{},
+          setData:async(data)=>{if(localStorage.auth)window.saved=data.kotogarden_v1; calls.push('save')}}),
         getPayments:async()=>{calls.push('payments');return {
           getCatalog:async()=>[{id:'golden_tray',price:'75 ЯН'}],
           getPurchases:async()=>localStorage.owned?[{productID:'golden_tray'}]:[],
@@ -92,74 +95,107 @@ async function open(
   await page.waitForTimeout(500)
   return page
 }
-async function checkCompact(page) {
-  const viewport = page.viewportSize()
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  for (const [width, height] of [
+async function checkCompact(
+  page,
+  sizes = [
     [360, 600],
     [320, 568],
     [568, 320],
     [510, 280],
     [360, 360],
-  ]) {
+  ]
+) {
+  const viewport = page.viewportSize()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const [index, [width, height, insets]] of sizes.entries()) {
     await page.setViewportSize({ width, height })
-    const problems = await page.evaluate(async () => {
-      await document.fonts.ready
-      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
-      const issues = []
-      const box = (selector) => document.querySelector(selector).getBoundingClientRect()
-      const regions = [
-        '#heading',
-        '#tip',
-        '#stage',
-        '#tray',
-        '#shop',
-        '#map',
-        '#settings',
-        '#sound',
-        '.tools',
-      ]
-      for (const [i, name] of regions.entries()) {
-        const a = box(name)
-        if (a.x < 0 || a.y < 0 || a.right > innerWidth || a.bottom > innerHeight)
-          issues.push('offscreen: ' + name)
-        for (const other of regions.slice(i + 1)) {
-          const b = box(other)
-          if (a.right > b.x && b.right > a.x && a.bottom > b.y && b.bottom > a.y)
-            issues.push(name + ' overlaps ' + other)
+    // Init: UpdateConfig. Поворот и сброс в ноль проверяем отдельным событием UpdateInsets.
+    if (insets && index > 0) {
+      await page.evaluate(
+        (insets) => window.postMessage({ type: 'VKWebAppUpdateInsets', data: { insets } }, '*'),
+        insets
+      )
+      await page.waitForFunction(
+        (insets) =>
+          Object.entries(insets).every(
+            ([side, n]) => document.documentElement.style.getPropertyValue('--inset-' + side) === n + 'px'
+          ),
+        insets
+      )
+    }
+    const problems = await page.evaluate(
+      async ({ top, right, bottom, left }) => {
+        await document.fonts.ready
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+        const issues = []
+        const box = (selector) => document.querySelector(selector).getBoundingClientRect()
+        if (box('#effects').x || box('#effects').y) issues.push('animation offset')
+        const regions = [
+          '#heading',
+          '#tip',
+          '#stage',
+          '#tray',
+          '#shop',
+          '#map',
+          '#settings',
+          '#sound',
+          '.tools',
+        ]
+        for (const [i, name] of regions.entries()) {
+          const a = box(name)
+          if (a.x < left || a.y < top || a.right > innerWidth - right || a.bottom > innerHeight - bottom)
+            issues.push('offscreen: ' + name)
+          for (const other of regions.slice(i + 1)) {
+            const b = box(other)
+            if (a.right > b.x && b.right > a.x && a.bottom > b.y && b.bottom > a.y)
+              issues.push(name + ' overlaps ' + other)
+          }
         }
-      }
-      for (const label of document.querySelectorAll('.tools b')) {
-        const bounds = label.getBoundingClientRect()
-        const control = label.parentElement.getBoundingClientRect()
-        if (
-          bounds.height > parseFloat(getComputedStyle(label).lineHeight) + 1 ||
-          bounds.x < control.x ||
-          bounds.right > control.right
-        )
-          issues.push('wrapped or clipped: ' + label.textContent)
-      }
-      const range = document.createRange()
-      range.selectNodeContents(document.querySelector('#coins'))
-      const amount = range.getBoundingClientRect()
-      if (amount.left < box('.wallet span').right - 1 || amount.right > box('.wallet i').left + 1)
-        issues.push('coins obscured')
-      for (const button of document.querySelectorAll(
-        '.targets button[aria-disabled=false]:not([hidden]), .tools button, #map, #shop'
-      )) {
-        const { x, y, width, height } = button.getBoundingClientRect()
-        if (!button.contains(document.elementFromPoint(x + width / 2, y + height / 2)))
-          issues.push('blocked: ' + button.ariaLabel)
-      }
-      if (document.getAnimations().some((a) => a.effect.target.closest('#air,.targets,#effects')))
-        issues.push('unexpected motion')
-      return issues
-    })
+        for (const label of document.querySelectorAll('.tools b')) {
+          const bounds = label.getBoundingClientRect()
+          const control = label.parentElement.getBoundingClientRect()
+          if (
+            bounds.height > parseFloat(getComputedStyle(label).lineHeight) + 1 ||
+            bounds.x < control.x ||
+            bounds.right > control.right
+          )
+            issues.push('wrapped or clipped: ' + label.textContent)
+        }
+        const range = document.createRange()
+        range.selectNodeContents(document.querySelector('#coins'))
+        const amount = range.getBoundingClientRect()
+        if (amount.left < box('.wallet span').right - 1 || amount.right > box('.wallet i').left + 1)
+          issues.push('coins obscured')
+        for (const button of document.querySelectorAll(
+          '.targets button[aria-disabled=false]:not([hidden]), .tools button, #map, #shop'
+        )) {
+          const { x, y, width, height } = button.getBoundingClientRect()
+          if (!button.contains(document.elementFromPoint(x + width / 2, y + height / 2)))
+            issues.push('blocked: ' + button.ariaLabel)
+        }
+        if (document.getAnimations().some((a) => a.effect.target.closest('#air,.targets,#effects')))
+          issues.push('unexpected motion')
+        return issues
+      },
+      insets ?? { top: 0, right: 0, bottom: 0, left: 0 }
+    )
     assert.deepEqual(
       problems,
       [],
       (await page.textContent('#level')) + ' ' + width + 'x' + height + ': ' + problems.join(', ')
     )
+    if (insets) {
+      await page.tap('#settings')
+      const { x, y, width: w, height: h } = await page.locator('dialog').boundingBox()
+      assert.ok(
+        x >= insets.left &&
+          y >= insets.top &&
+          x + w <= width - insets.right &&
+          y + h <= height - insets.bottom,
+        'settings outside safe area ' + width + 'x' + height
+      )
+      await page.tap('dialog .close')
+    }
   }
   await page.setViewportSize(viewport)
   await page.emulateMedia({ reducedMotion: null })
@@ -279,6 +315,8 @@ try {
       assert.equal(await p.textContent('#coins'), '100')
       await p.evaluate(() => (window.earn = true))
       await p.click(act('ad'))
+      await p.waitForFunction(() => window.saved?.coins === 140)
+      assert.equal(await p.evaluate(() => window.calls.includes('payments')), mode === 'yandex')
     } else {
       await p.click('#settings')
       assert.match(await p.textContent('#account'), /Одноклассники/)
@@ -304,7 +342,21 @@ try {
     await p.close()
     console.log(mode + ' archive with mocked platform OK')
   }
-  const vk = await open('vk', { flat: true, client: 'vk' })
+  const portrait = { top: 44, right: 0, bottom: 34, left: 0 }
+  const vk = await open('vk', {
+    flat: true,
+    client: 'vk',
+    viewport: { width: 360, height: 600 },
+    insets: portrait,
+  })
+  await checkCompact(vk, [
+    [360, 600, portrait],
+    [568, 320, { top: 0, right: 44, bottom: 21, left: 44 }],
+    [640, 360, { top: 0, right: 0, bottom: 21, left: 44 }],
+    [320, 568, portrait],
+    [360, 600, { top: 0, right: 0, bottom: 0, left: 0 }],
+  ])
+  console.log('VK: UpdateConfig on launch, UpdateInsets on rotation and reset, settings OK')
   await vk.click('#settings')
   assert.match(await vk.textContent('#account'), /ВКонтакте/)
   await vk.close()

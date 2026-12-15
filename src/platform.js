@@ -18,6 +18,8 @@ function basic() {
 }
 
 export async function yandex(window, paid, pause) {
+  // Условие сборки исключает код покупок даже из повторного входа в версии с рекламой.
+  const storeEnabled = import.meta.env?.MODE !== 'yandex-ads' && paid
   const sdk = await limit(window.YaGames.init())
   const platform = basic()
   platform.identity = 'ya'
@@ -70,7 +72,7 @@ export async function yandex(window, paid, pause) {
           platform.authorized = false
           platform.identity += '_offline'
         })
-        if (paid) await store().catch(() => {})
+        if (storeEnabled) await store().catch(() => {})
         return platform.authorized
       }
     } else platform.login = null
@@ -87,13 +89,31 @@ export async function yandex(window, paid, pause) {
     platform.authorized = false
     platform.identity += '_offline'
   })
-  if (paid) await store().catch(() => {})
+  if (storeEnabled) await store().catch(() => {})
   return platform
 }
 
 export async function vk(bridge, query, pause) {
   const platform = basic()
-  await limit(bridge.send('VKWebAppInit'))
+  // При запуске событие с границами окна может прийти до ответа на Init.
+  function onInsets({ detail }) {
+    if (
+      (detail.type === 'VKWebAppUpdateConfig' || detail.type === 'VKWebAppUpdateInsets') &&
+      detail.data?.insets
+    )
+      for (const k of ['top', 'right', 'bottom', 'left']) {
+        const n = detail.data.insets[k]
+        if (Number.isFinite(n) && n >= 0 && n <= 160)
+          document.documentElement.style.setProperty('--inset-' + k, n + 'px')
+      }
+  }
+  bridge.subscribe(onInsets)
+  try {
+    await limit(bridge.send('VKWebAppInit'))
+  } catch (error) {
+    bridge.unsubscribe(onInsets)
+    throw error
+  }
   let launch = {}
   if (!query.get('vk_user_id') || (!query.get('sign') && import.meta.env?.MODE === 'vk-paid')) {
     try {
@@ -120,12 +140,6 @@ export async function vk(bridge, query, pause) {
     return true
   }
   bridge.subscribe(({ detail }) => {
-    if (detail.type === 'VKWebAppUpdateConfig' && detail.data?.insets)
-      for (const k of ['top', 'right', 'bottom', 'left']) {
-        const n = detail.data.insets[k]
-        if (Number.isFinite(n) && n >= 0 && n <= 160)
-          document.documentElement.style.setProperty('--inset-' + k, n + 'px')
-      }
     if (detail.type === 'VKWebAppViewHide') pause('sdk', true)
     if (detail.type === 'VKWebAppViewRestore') pause('sdk', false)
   })

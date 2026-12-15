@@ -16,10 +16,17 @@ function checkClient(name, chunks) {
   const vk = name === 'vk.zip' || name === 'vk-paid.zip'
   const ya = name === 'yandex.zip' || name === 'yandex-ads.zip'
   const site = name === 'site.zip'
+  const paidYa = name === 'yandex.zip'
   for (const [marker, required] of [
     ['vk-connect', vk],
     ['VKWebAppShowOrderBox', vk],
     ['YaGames', ya],
+    ['getPlayer', ya],
+    ['showRewardedVideo', ya],
+    ['getPayments', paidYa],
+    ['getPurchases', paidYa],
+    ['getCatalog', paidYa],
+    ['consumePurchase', paidYa],
     ['/sdk.js', ya],
     ['auth.robokassa.ru', site],
     ['web-session', site],
