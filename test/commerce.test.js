@@ -195,6 +195,55 @@ test('HTTP and Bridge wait for the signed OK callback and restore the permanent 
   const a = await post(vkNotice('fake'))
   assert.ok((await a.json()).error)
 })
+test('OK without an order capability keeps profile and old purchases without opening new orders', async (t) => {
+  const { s, ok, enter } = setup(t)
+  const { item } = s.api('checkout', { sku: EFFECT, price: 14 }, ok.token)
+  s.vkCallback(okQuote(item))
+  assert.equal(s.okCallback(okNotice(item, { amount: '14' })), true)
+  const profile = { ...fresh(), [BALANCE]: 73 }
+  s.api('save', { revision: ok.revision, profile }, ok.token)
+  let balance = profile[BALANCE]
+  const calls = []
+  const original = global.fetch
+  global.fetch = async (url, options) => {
+    const route = url.split('/').at(-1)
+    calls.push(route)
+    assert.ok(['session', 'save', 'state'].includes(route), 'Only profile operations are allowed')
+    return Response.json(s.api(route, JSON.parse(options.body), options.headers.authorization?.slice(7)))
+  }
+  t.after(() => (global.fetch = original))
+  for (const result of ['missing', 'throws']) {
+    const client = { identity: 'test-ok' }
+    const bridgeCalls = []
+    await host(
+      client,
+      {
+        supportsAsync: async (method) => {
+          bridgeCalls.push(['supportsAsync', method])
+          if (result === 'throws') throw Error('Bridge unavailable')
+          return false
+        },
+        send: async (method) => bridgeCalls.push(['send', method]),
+      },
+      new URLSearchParams(launch('ok')),
+      readSave
+    )
+    assert.equal(client.remote[BALANCE], balance)
+    assert.equal(client.effect, true)
+    assert.deepEqual(client.offers, {})
+    const before = calls.length
+    assert.equal(await client.buy(ids[2]), false)
+    assert.equal(calls.length, before)
+    assert.equal(await client.restore(), true)
+    assert.equal(client.effect, true)
+    assert.deepEqual(client.offers, {})
+    balance++
+    await client.write({ ...profile, [BALANCE]: balance })
+    assert.deepEqual(bridgeCalls, [['supportsAsync', 'VKWebAppShowOrderBox']])
+  }
+  assert.equal(enter('ok').profile[BALANCE], 75)
+  assert.deepEqual(calls, ['session', 'state', 'save', 'session', 'state', 'save'])
+})
 test('Yandex retries consumption only after a durable save and never grants one token twice', async () => {
   const p = { authorized: true, write: () => {} }
   const token = 'test-purchase'

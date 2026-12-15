@@ -3,6 +3,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   LEVELS,
+  CHAPTER,
+  bouquetTrail,
+  traits,
   layout,
   layoutForRun,
   fresh,
@@ -183,6 +186,45 @@ test('букеты и лоза достижимы, отмена возвраща
     assert.deepEqual(s.flowers, [level])
   }
   assert.ok(count >= 120)
+})
+
+test('Маршрут за букетами открывается после главы и не вытесняет задание дня', () => {
+  const s = { ...fresh(), stars: Array(14).fill(3), run: start(15), flowers: [5, 8, 10] }
+  assert.equal(bouquetTrail(s, 0).next, undefined)
+  s.stars.push(2)
+  assert.equal(bouquetTrail(s, 0).next, 4)
+  assert.equal(bouquetTrail(s, 1).next, undefined)
+  s.run = start(4)
+  assert.equal(bouquetTrail(s, 0).next, 7)
+  s.savedCampaign = s.run
+  s.run = start(20261215)
+  const before = structuredClone(s)
+  assert.equal(bouquetTrail(s, 0).next, undefined)
+  assert.deepEqual(s, before)
+})
+
+test('Каждая глава ведёт по пропущенным букетам без повторных звёзд, монет и подарков', () => {
+  const s = { ...fresh(), stars: Array(LEVELS).fill(3) }
+  for (let page = 0; page < LEVELS / CHAPTER; page++) {
+    const end = (page + 1) * CHAPTER
+    s.run = start(end)
+    for (let n = end - CHAPTER + 1; n <= end; n++) {
+      if (!traits(n).bloom) continue
+      assert.equal(bouquetTrail(s, page).next, n)
+      s.run = start(n)
+      solve(s.run, layout(n))
+      const result = complete(s)
+      assert.ok(result.bouquet)
+      assert.equal(result.gift, undefined)
+      assert.equal(result.coins, 0)
+      assert.ok(readSave(JSON.stringify(s)))
+    }
+    assert.deepEqual(bouquetTrail(s, page).missing, [])
+    assert.equal(bouquetTrail(s, page).next, undefined)
+  }
+  assert.equal(s.flowers.length, 130)
+  assert.equal(s.boosters.undo, 3 + s.flowers.length)
+  assert.equal(s.coins, 100)
 })
 
 test('Старая партия после последнего цветка сохраняет прогресс и отмену без новой награды', () => {

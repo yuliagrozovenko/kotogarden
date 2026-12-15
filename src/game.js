@@ -308,6 +308,19 @@ export function blooms(run, cells) {
   const left = cells.reduce((n, c, i) => n + Number(c.bud === true && run.board[i] >= 0), 0)
   return { planted, left, limit: planted + 1 }
 }
+
+// Маршрут выводится из уже выданных наград. Не храним в сохранении ещё один
+// указатель уровня: после повтора, перезагрузки и смены профиля он мог бы устареть.
+export function bouquetTrail(save, page) {
+  const levels = Array.from({ length: CHAPTER }, (_, i) => page * CHAPTER + i + 1).filter(
+    (n) => traits(n).bloom
+  )
+  const missing = levels.filter((n) => !save.flowers?.includes(n))
+  const available = save.stars.length >= (page + 1) * CHAPTER && save.run.level <= LEVELS
+  const next = available ? (missing.find((n) => n > save.run.level) ?? missing[0]) : undefined
+  return { levels, missing, next }
+}
+
 export function pick(run, cells, id, capacity = slotCount) {
   if (!Number.isInteger(id) || blocked(run, cells, id) || run.tray.length >= capacity) return null
   const fruit = run.board[id]

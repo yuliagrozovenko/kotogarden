@@ -2,6 +2,7 @@ import { boutique } from './boutique.js'
 import './style.css'
 import {
   blooms,
+  bouquetTrail,
   assist,
   pick,
   LEVELS,
@@ -135,6 +136,32 @@ function fly(rect, move) {
   }
 }
 
+function gatherFlower(rect) {
+  if (reduced() || daily() || save.flowers?.includes(save.run.level)) return
+  const target = save.run.bouquet ? $('map') : $('tip').querySelector('.flower')
+  if (!target) return
+  const box = target.getBoundingClientRect()
+  const el = document.createElement('span')
+  el.className = 'flower harvest'
+  el.innerHTML = icon('flower')
+  const size = rect.width * 0.4
+  const x = rect.x + rect.width * 0.8
+  const y = rect.y + rect.height * 0.2
+  el.style.cssText = `width:${size}px;left:${x - size / 2}px;top:${y - size / 2}px`
+  $('effects').append(el)
+  const dx = box.x + box.width / 2 - x
+  const dy = box.y + box.height / 2 - y
+  const animation = el.animate(
+    [
+      { transform: 'scale(1)' },
+      { transform: `translate(${dx * 0.55}px, ${dy * 0.4 - size}px) rotate(60deg) scale(1.35)` },
+      { transform: `translate(${dx}px, ${dy}px) rotate(140deg) scale(.5)`, opacity: 0.2 },
+    ],
+    { duration: 360, easing: 'ease-in-out' }
+  )
+  animation.onfinish = () => el.remove()
+}
+
 function climate(level) {
   const part = String(save.theme ?? season(level))
   if (document.body.dataset.season === part) return
@@ -158,33 +185,49 @@ function hint(r, found) {
   const tips = $('tip')
   clearTimeout(tipTimer)
   tips.textContent = ''
+  const { planted, left, limit } = blooms(r, cells)
+  const flowers = left > 0 && !r.mixes
+  const canEarn = flowers && found < limit && !daily() && !save.flowers?.includes(r.level)
+  const order = r.target !== undefined && !save.stars[r.level - 1] && found < 5 && !r.delivered
+  const target = order
+    ? '<span class="target" role="img" aria-label="' +
+      fruitNames[r.target] +
+      '">' +
+      fruitIcon(r.target) +
+      '</span>'
+    : ''
   if (r.level === 1 && !save.stars.length && !found) tips.textContent = 'Соберите 3 одинаковые плитки'
   else if (r.level === 1 && !save.stars.length && found === 1 && !r.tray.length) {
     tips.textContent = 'Теперь очистите всё поле'
     tipTimer = setTimeout(() => (tips.textContent = ''), 2500)
-  } else if (
-    traits(r.level).bloom &&
-    !r.mixes &&
-    blooms(r, cells).left &&
-    !r.delivered &&
-    r.target === undefined
-  ) {
-    const { left, limit } = blooms(r, cells)
-    tips.textContent =
-      found < limit && !daily() && !save.flowers?.includes(r.level)
-        ? 'Цветки до ' + limit + '-й тройки · осталось ' + left
-        : 'Соберите цветки · осталось ' + left
-  } else if (r.target !== undefined && !save.stars[r.level - 1] && found < 5 && !r.delivered) {
+  } else if (canEarn) {
+    // В финале главы сроки букета и заказа идут одновременно.
+    tips.innerHTML =
+      '<span class="flower"' +
+      (order ? ' role="img" aria-label="Цветки"' : '') +
+      '>' +
+      icon('flower') +
+      '</span>' +
+      (order ? '' : 'Цветки ') +
+      (planted - left) +
+      '/' +
+      planted +
+      ' до ' +
+      limit +
+      '-й тройки' +
+      (order ? ' · ' + target + ' за ' + (5 - found) : '')
+  } else if (order) {
     const left = 5 - found
     tips.innerHTML =
-      'Заказ <span class="target">' +
-      fruitIcon(r.target) +
-      '</span> за ' +
+      'Заказ ' +
+      target +
+      ' за ' +
       left +
       (left === 5 ? ' троек' : left === 1 ? ' тройку' : ' тройки') +
       ' · +15 ' +
       icon('coin')
-  } else if (cells.some((c, i) => c.key && r.board[i] >= 0) && !r.mixes)
+  } else if (flowers) tips.textContent = 'Соберите цветки · осталось ' + left
+  else if (cells.some((c, i) => c.key && r.board[i] >= 0) && !r.mixes)
     tips.textContent = 'Снимите плитку с ключом'
   else if (!r.mixes && cells.some((c) => c.frost > found)) {
     const left = cells.find((c) => c.frost > found).frost - found
@@ -265,6 +308,7 @@ function select(id, rect) {
   if (cells[id].key && !save.run.mixes) toast('Замки открыты')
   fly(rect, move)
   commit()
+  if (cells[id].bud && !save.run.mixes) gatherFlower(rect)
 }
 function use(k) {
   if (busy || finished()) return
@@ -455,6 +499,7 @@ function settings() {
             '<p>За победу без помощников вы получите три звезды. За один или два бонуса останутся две звезды, дальше — одна.</p>' +
             '<p>Ключ открывает замки. Собирайте тройки, чтобы растопить лёд. Перемешивание снимает обе преграды.</p>' +
             '<p>С четвёртого уровня ищите цветки. Соберите все до указанной тройки и победите, чтобы получить дополнительную отмену один раз за уровень. Цветки открывают лозу даже после срока. Перемешивание снимает лозу.</p>' +
+            '<p>После победы в главе откройте «Мой сад» и нажмите «За букетом». Маршрут ведёт только по уровням этой главы, где вы пропустили букет.</p>' +
             '<p>Заказ кота даёт 15 монет при первой победе. Соберите нужную тройку в числе первых пяти.</p>' +
             '<p>Каждая новая звезда приносит 10 монет. Каждые пять уровней — бонус. За главу вы получите наклейку.</p>' +
             action('back', 'Понятно'),
@@ -470,20 +515,27 @@ function settings() {
 }
 function confirmRestart(level) {
   show(
-    'Начать заново?',
+    level === save.run.level ? 'Начать заново?' : 'Перейти на уровень ' + level + '?',
     '<p>Текущая раскладка будет сброшена. Потраченные бонусы не вернутся.</p>' +
       action('yes', 'Начать заново') +
       action('no', 'Отмена', 'blue'),
     { yes: () => go(level), no: hide }
   )
 }
+const trailLabel = (level) => 'За букетом · уровень ' + level
 function map(page = chapter(daily() ? save.savedCampaign?.level || 1 : save.run.level)) {
   const unlocked = Math.min(LEVELS, save.stars.length + 1)
+  const trail = bouquetTrail(save, page)
+  const visit = (n) => {
+    if (!daily() && !finished() && (save.run.board.includes(-1) || save.run.mixes)) confirmRestart(n)
+    else go(n)
+  }
   const handlers = {
     prev: () => map((page + gardens.length - 1) % gardens.length),
     next: () => map((page + 1) % gardens.length),
     daily: () => (daily() ? go(save.savedCampaign?.level || unlocked) : go(today())),
   }
+  if (trail.next) handlers.trail = () => visit(trail.next)
   const album = stickers
     .map(
       (f, i) =>
@@ -501,10 +553,11 @@ function map(page = chapter(daily() ? save.savedCampaign?.level || 1 : save.run.
     const n = page * CHAPTER + i + 1
     handlers[n] = () => {
       if (save.run.level === n && !finished()) return hide()
-      if (!daily() && !finished() && save.run.board.includes(-1)) confirmRestart(n)
-      else go(n)
+      visit(n)
     }
     const label = n > unlocked ? icon('lock') : n + '<span>' + stars(save.stars[n - 1] || 0) + '</span>'
+    const marked = save.stars[n - 1] && trail.levels.includes(n)
+    const missed = trail.missing.includes(n)
     return (
       '<button ' +
       (n > unlocked ? 'disabled' : '') +
@@ -512,11 +565,12 @@ function map(page = chapter(daily() ? save.savedCampaign?.level || 1 : save.run.
       n +
       '" aria-label="Уровень ' +
       n +
+      (marked ? (missed ? ' · Букет не собран' : ' · Букет собран') : '') +
       '" class="level ' +
       (n === unlocked ? 'green' : '') +
-      (save.flowers?.includes(n) ? ' contract' : '') +
       '">' +
       label +
+      (marked ? '<i class="flower ' + (missed ? 'missed' : 'earned') + '">' + icon('flower') + '</i>' : '') +
       '</button>'
     )
   }).join('')
@@ -532,6 +586,10 @@ function map(page = chapter(daily() ? save.savedCampaign?.level || 1 : save.run.
       (save.flowers?.length || 0) +
       ' из ' +
       Array.from({ length: LEVELS }, (_, i) => traits(i + 1).bloom).filter(Boolean).length +
+      ' · В главе ' +
+      (trail.levels.length - trail.missing.length) +
+      '/' +
+      trail.levels.length +
       '</p><div class="grove">' +
       seasons[Math.floor(page / 3)] +
       ' · ' +
@@ -554,6 +612,7 @@ function map(page = chapter(daily() ? save.savedCampaign?.level || 1 : save.run.
       ' / 15 · ' +
       next +
       '</div></div>' +
+      (trail.next ? action('trail', trailLabel(trail.next), 'blue') : '') +
       action(
         'daily',
         daily()
@@ -573,6 +632,10 @@ function stars(n) {
 }
 function victory(result) {
   const last = save.run.level === LEVELS
+  const trail = daily() ? null : bouquetTrail(save, chapter(save.run.level))
+  const missing = trail?.next
+  const follows = missing === save.run.level + 1
+  const retry = missing === save.run.level
   const label = daily() ? 'Вернуться в сад' : last ? 'Мой сад' : 'Следующий уровень'
   const reward = result.coins ? '<div class="stat">+' + result.coins + icon('coin') + '</div>' : ''
   show(
@@ -582,6 +645,9 @@ function victory(result) {
       '</div>' +
       reward +
       (result.bouquet ? '<p>Букет в коллекции · +1 отмена</p>' : '') +
+      (result.bouquet && trail && !trail.missing.length
+        ? '<p class="full-bloom">Все букеты главы собраны!</p>'
+        : '') +
       (result.tip ? '<p class="small">В том числе 15 монет за заказ</p>' : '') +
       (result.gift && !daily() && save.run.level % 45 === 0 && !last
         ? '<p>Новый фон · ' + seasons[season(save.run.level + 1)] + '</p>'
@@ -594,10 +660,12 @@ function victory(result) {
           fruitNames[stickers[chapter(save.run.level)]] +
           '</div>'
         : '') +
-      action('next', label) +
-      action('replay', 'Сыграть ещё', 'blue'),
+      action('next', follows ? trailLabel(missing) : label) +
+      (missing && !follows && !retry ? action('trail', trailLabel(missing), 'blue') : '') +
+      action('replay', retry ? 'Ещё раз за букетом' : 'Сыграть ещё', 'blue'),
     {
       next: () => (daily() ? go(save.savedCampaign?.level || 1) : last ? map() : go(save.run.level + 1)),
+      trail: () => go(missing),
       replay: () => go(save.run.level),
     },
     false

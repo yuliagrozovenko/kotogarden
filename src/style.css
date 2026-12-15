@@ -983,11 +983,12 @@ body:before {
   background: #fff3ce;
   padding: 0 0.12em;
   border-radius: 25%;
-  border: 2px solid #98551f;
+  border: 0.1em solid #98551f;
   display: flex;
 }
 #tip .target .fruit {
-  height: 1.5em;
+  width: 1.2em;
+  height: 1.2em;
 }
 .shoprow {
   gap: 8px;
@@ -1053,6 +1054,20 @@ dialog h1 {
   position: relative;
   aspect-ratio: 1;
   display: block;
+}
+@media (max-height: 640px) {
+  .pageturn {
+    margin: 0.3em 0;
+  }
+  .lvls {
+    margin: 0.5em 0;
+  }
+  .lvls + .chapter-art i {
+    width: 1.75em;
+  }
+  .lvls ~ .action {
+    margin-top: 0.35em;
+  }
 }
 #air {
   position: fixed;
@@ -1282,16 +1297,48 @@ body.fireflies #tray {
     opacity: 0.65;
   }
 }
-dialog .level.contract {
-  position: relative;
-}
-dialog .level.contract:after {
-  content: '✿';
-  color: #ffebaf;
-  background: #d94178;
+.flower {
+  display: grid;
+  place-items: center;
+  color: #ee3971;
+  background: #fffad9;
+  box-shadow: 0 2px 3px #8f5218;
   border-radius: 50%;
-  padding: 0.08em;
-  font-size: 14px;
+  aspect-ratio: 1;
+}
+.harvest {
+  position: absolute;
+}
+#tip .flower {
+  width: 1.35em;
+}
+#tip .flower svg,
+.level .flower svg {
+  width: 90%;
+  height: 90%;
+  filter: none;
+}
+.level .flower {
+  position: absolute;
+  right: -0.3em;
+  top: -0.32em;
+  width: 1.05em;
+  pointer-events: none;
+}
+.level .earned {
+  background: #c52464;
+  color: #fff7c0;
+}
+.level .missed {
+  color: #b88875;
+}
+.full-bloom {
+  color: #a61f52;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .full-bloom {
+    animation: popin 0.38s 0.25s both;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .targets .bud:after {

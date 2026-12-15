@@ -162,6 +162,8 @@ async function checkCompact(
             issues.push('wrapped or clipped: ' + label.textContent)
         }
         const range = document.createRange()
+        range.selectNodeContents(document.querySelector('#tip'))
+        if (range.getBoundingClientRect().bottom > box('#stage').top) issues.push('tip overlaps board')
         range.selectNodeContents(document.querySelector('#coins'))
         const amount = range.getBoundingClientRect()
         if (amount.left < box('.wallet span').right - 1 || amount.right > box('.wallet i').left + 1)
@@ -203,6 +205,63 @@ async function checkCompact(
 
 const act = (name) => '[data-act="' + name + '"]'
 const tiles = '.targets button'
+
+async function checkBouquetTrail() {
+  const seed = {
+    ...fresh(),
+    stars: Array(15).fill(3),
+    flowers: [5, 7, 8, 10, 11, 13, 14],
+    run: start(16),
+  }
+  const p = await open('web', { seed, flat: true, viewport: { width: 320, height: 568 } })
+  const play = (ids) =>
+    p.evaluate((ids) => {
+      const buttons = document.querySelectorAll('.targets button')
+      for (const id of ids) buttons[id].click()
+      return !!document.querySelector('.harvest')?.getAnimations().length
+    }, ids)
+  await play(deal(seed.run, layout(16)).slice(0, 1))
+  await p.tap('#map')
+  await p.tap(act('daily'))
+  await p.tap('#map')
+  await p.tap(act('prev'))
+  assert.equal(await p.locator(act('trail')).count(), 0)
+  await p.tap(act('daily'))
+  for (const confirm of ['no', 'yes']) {
+    await p.tap('#map')
+    await p.tap(act('prev'))
+    assert.equal(await p.locator('.level .missed').count(), 2)
+    assert.equal(await p.locator('.level .earned').count(), 7)
+    assert.ok(await p.locator('#modal').evaluate((el) => el.scrollHeight <= el.clientHeight))
+    assert.match(await p.textContent(act('trail')), /уровень 4$/)
+    await p.tap(act('trail'))
+    await p.tap(act(confirm))
+    if (confirm === 'no') {
+      assert.equal(await p.textContent('#level'), 'Уровень 16')
+      assert.equal(await p.locator('.filled').count(), 1)
+    }
+  }
+  assert.equal(await p.textContent('#level'), 'Уровень 4')
+  const path = deal(start(4), layout(4))
+  assert.equal(await play(path.slice(0, 2)), true)
+  assert.match(await p.textContent('#tip'), /1\/2 до 3-й/)
+  await p.waitForSelector('.harvest', { state: 'detached' })
+  await p.emulateMedia({ reducedMotion: 'reduce' })
+  assert.equal(await play(path.slice(2)), false)
+  await p.waitForSelector(act('trail'))
+  assert.match(await p.textContent(act('trail')), /уровень 15$/)
+  await p.tap(act('trail'))
+  assert.equal(await p.textContent('#level'), 'Уровень 15')
+  assert.match(await p.textContent('#tip'), /0\/2 до 3-й/)
+  assert.equal(await p.locator('#tip .target').count(), 0)
+  assert.equal(await play(deal(start(15), layout(15))), false)
+  await p.waitForSelector('.full-bloom')
+  assert.equal(await p.locator(act('trail')).count(), 0)
+  assert.equal(await p.textContent('#coins'), '100')
+  assert.equal(await p.getAttribute('#undo', 'aria-label'), 'Отмена · 5')
+  await p.close()
+}
+
 try {
   await mkdir('release/screens', { recursive: true })
   const page = await open('offline')
@@ -256,6 +315,8 @@ try {
   assert.equal(await legacy.textContent('#coins'), '237')
   await legacy.close()
   console.log('Legacy 1.0: progress, undo and fresh bloom rules after restart OK')
+  await checkBouquetTrail()
+  console.log('Bouquet trail: daily, cancel, replay, flower flight, reduced motion and chapter completion OK')
   const web = await open('web', { viewport: { width: 390, height: 844 } })
   await web.screenshot({ path: 'release/screens/mobile.png' })
   await web.tap('#shop')
@@ -374,6 +435,8 @@ try {
       assert.equal(await p.locator('body').getAttribute('data-season'), '0')
     }
     if (n === LEVELS) {
+      assert.match(await p.textContent('#tip'), /0\/4 до 5-й тройки/)
+      assert.equal(await p.locator('#tip .target').count(), 1)
       const ids = deal(seed.run, layout(n))
       await p.locator(tiles).nth(ids[0]).tap()
       assert.equal(await p.locator('[data-mark=lock]:visible').count(), 0)

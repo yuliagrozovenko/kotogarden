@@ -3,6 +3,12 @@ const paw =
 const star =
   'M32 4Q35 4 41 21L59 23Q63 24 60 28L47 40L50 56Q50 61 46 59L32 51L17 59Q13 61 14 56L17 40L4 28Q0 24 5 23L23 21Q29 4 32 4Z'
 const icons = {
+  flower:
+    '<g fill="currentColor">' +
+    [0, 72, 144, 216, 288]
+      .map((angle) => '<ellipse cx="32" cy="18" rx="13" ry="16" transform="rotate(' + angle + ' 32 32)"/>')
+      .join('') +
+    '</g><circle cx="32" cy="32" r="10" fill="#ffce39" stroke="#a45710" stroke-width="2"/>',
   key: '<circle cx="20" cy="21" r="13" fill="none" stroke="currentColor" stroke-width="10"/><path d="M29 30 55 56M49 49 56 42M40 40 47 33" stroke="currentColor" stroke-width="9"/>',
   ice: '<path d="M32 3V61M7 17 57 47M7 47 57 17M25 9 32 16 39 9M25 55 32 48 39 55M9 26 18 24 16 15M48 49 46 40 55 38M16 49 18 40 9 38M55 26 46 24 48 15" stroke="currentColor" stroke-width="5" fill="none"/>',
   star:
