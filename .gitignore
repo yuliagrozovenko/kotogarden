@@ -7,3 +7,5 @@ release/screens/
 *.db*
 *.sqlite*
 playwright-report/
+# Ролик включается отдельно в комплект для кабинета
+promo/gameplay.mp4

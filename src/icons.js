@@ -3,6 +3,18 @@ const paw =
 const star =
   'M32 4Q35 4 41 21L59 23Q63 24 60 28L47 40L50 56Q50 61 46 59L32 51L17 59Q13 61 14 56L17 40L4 28Q0 24 5 23L23 21Q29 4 32 4Z'
 const icons = {
+  plan: '<path d="M7 14Q16 10 26 12L27 8Q28 5 32 5Q36 5 37 8L38 12Q48 10 57 14L53 55Q52 59 48 59H16Q12 59 11 55Z" fill="#8f4a27" stroke="#572d17" stroke-width="3"/><path d="M13 18H51L48 52H16Z" fill="#fff3cd"/><path d="M22 13H42L40 23H24Z" fill="#e69e31" stroke="#986021" stroke-width="2"/><path d="M20 33L23 36L29 29M20 45L23 48L29 41" fill="none" stroke="#4f922d" stroke-width="3.3"/><path d="M34 33H44M34 45H44" fill="none" stroke="#a8642a" stroke-width="3"/>',
+
+  soil: '<path d="M7 39Q32 17 57 39L52 55H12Z" fill="#9e612f" stroke="#542f20" stroke-width="3"/><path d="M14 43Q24 35 33 42M32 46Q42 36 52 43" fill="none" stroke="#e8aa55" stroke-width="3"/><path d="M31 38V21" stroke="#496a2c" stroke-width="4"/><path d="M32 28Q13 30 14 12Q30 11 32 28M31 24Q30 8 50 9Q49 24 31 24Z" fill="#9ad34d" stroke="#346434" stroke-width="2"/>',
+  drop: '<path d="M31 3Q35 3 39 13C45 23 57 32 57 43C57 54 46 62 32 62S7 54 7 43C7 33 18 23 25 13Z" fill="#e1fff5" stroke="#206e71" stroke-width="4"/><path d="M17 44Q14 39 22 31" fill="none" stroke="#79cfc9" stroke-width="4"/>',
+  seal: '<path d="M32 4L58 17V47L32 60L6 47V17Z" fill="#d5ddff" stroke="#3b49a7" stroke-width="4"/><path d="M32 10L50 20V43L32 54L14 43V20Z" fill="#f3f5ff" stroke="#95a7f4" stroke-width="3"/>',
+
+  flower:
+    '<g fill="currentColor">' +
+    [0, 72, 144, 216, 288]
+      .map((angle) => '<ellipse cx="32" cy="18" rx="13" ry="16" transform="rotate(' + angle + ' 32 32)"/>')
+      .join('') +
+    '</g><circle cx="32" cy="32" r="10" fill="#ffce39" stroke="#a45710" stroke-width="2"/>',
   key: '<circle cx="20" cy="21" r="13" fill="none" stroke="currentColor" stroke-width="10"/><path d="M29 30 55 56M49 49 56 42M40 40 47 33" stroke="currentColor" stroke-width="9"/>',
   ice: '<path d="M32 3V61M7 17 57 47M7 47 57 17M25 9 32 16 39 9M25 55 32 48 39 55M9 26 18 24 16 15M48 49 46 40 55 38M16 49 18 40 9 38M55 26 46 24 48 15" stroke="currentColor" stroke-width="5" fill="none"/>',
   star:

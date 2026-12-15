@@ -1,8 +1,20 @@
+import { beforeFlowers, beforeVines } from './legacy.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   LEVELS,
+  LEGACY_LEVELS,
+  chapterFirst,
+  chapterLast,
+  chapterBouquets,
+  canPlace,
+  alternateLook,
+  withLook,
+  gardens,
+  bouquetTrail,
+  traits,
   layout,
+  layoutForRun,
   fresh,
   start,
   free,
@@ -24,6 +36,84 @@ function solve(r, cells) {
   }
   assert.equal(remaining(r), 0)
 }
+test('Букет дают один раз за каждую из 34 глав, независимо от заказа и цветов на поле', () => {
+  const save = fresh()
+  for (const [page] of gardens.entries()) {
+    const level = chapterLast(page)
+    save.stars = Array(level - 1).fill(1)
+    assert.equal(chapterBouquets(save), page)
+    save.run = start(level)
+    const cells = layout(level)
+    assert.ok(assist(save.run, cells, 'shuffle'))
+    solve(save.run, cells)
+    assert.ok(complete(save))
+    assert.equal(chapterBouquets(save), page + 1)
+    assert.equal(complete(save).coins, 0)
+    assert.equal(chapterBouquets(save), page + 1)
+  }
+  assert.equal(save.flowers, undefined)
+  assert.equal(chapterBouquets(save), 34)
+  for (const n of [1, 20261215]) {
+    const other = fresh()
+    other.run = start(n)
+    solve(other.run, layout(n))
+    assert.ok(complete(other))
+    assert.equal(chapterBouquets(other), 0)
+  }
+})
+test('Старое сохранение, любой порядок украшений, лимит мест и повреждённый декор', () => {
+  const legacy = { ...fresh(), stars: Array(15).fill(1), flowers: [5], music: true, hideEffect: true }
+  assert.deepEqual(readSave(JSON.stringify(legacy)), legacy)
+  for (const id of ['l', 'b', 'f']) {
+    assert.equal(canPlace(fresh(), id), false)
+    assert.equal(canPlace(legacy, id), true)
+    for (const other of ['l', 'b', 'f']) {
+      assert.equal(canPlace({ ...legacy, glade: id }, other), false)
+      assert.equal(canPlace({ ...legacy, glade: id, stars: Array(30).fill(1) }, other), other !== id)
+    }
+  }
+  for (const id of ['', '__proto__', 'll', false, ['l']]) assert.equal(canPlace(legacy, id), false)
+  for (const [glade, valid] of [
+    ['bfl', 'b'],
+    ['ll', 'l'],
+    ['?f', 'f'],
+    ['invalid', ''],
+    [null, ''],
+    [{}, ''],
+  ])
+    assert.deepEqual(readSave({ ...legacy, glade }), { ...legacy, glade: valid })
+  const dense = { ...legacy, stars: Array(45).fill(2), glade: 'fbl' }
+  assert.deepEqual(readSave(JSON.stringify(dense)), dense)
+  assert.equal(readSave({ ...dense, stars: [0] }), null)
+})
+
+test('Смена стиля обратима только для установленного предмета и не затрагивает кампанию', () => {
+  const snapshot = { ...fresh(), stars: Array(30).fill(2), glade: 'bf', flowers: [5], sound: false }
+  assert.equal(alternateLook(snapshot, 'b'), false)
+  assert.equal(withLook(snapshot, 'l', true), undefined)
+  assert.equal(withLook(snapshot, 'b', false), undefined)
+  assert.equal(withLook(snapshot, 'b', 'false'), undefined)
+  assert.equal(withLook(snapshot, 'b', true), 'b')
+  const styled = { ...snapshot, gladeLooks: 'b' }
+  assert.deepEqual(readSave(JSON.stringify(styled)), styled)
+  assert.equal(alternateLook(styled, 'b'), true)
+  assert.equal(withLook(styled, 'b', true), undefined)
+  assert.equal(withLook(styled, 'b', false), '')
+  assert.equal(withLook(styled, 'f', true), 'fb')
+  assert.deepEqual(readSave(JSON.stringify(snapshot)), snapshot)
+})
+test('Повреждённые или неоткрытые внешние виды отбрасываются без потери прогресса и настроек', () => {
+  const profile = { ...fresh(), stars: Array(15).fill(1), glade: 'f', coins: 28, music: true, flowers: [7] }
+  for (const raw of ['l', ['f'], null, 2, { style: 'f' }, 'fxxx', 'lll'])
+    assert.deepEqual(readSave({ ...profile, gladeLooks: raw }), profile)
+  for (const raw of ['lff', 'bf?', 'ff'])
+    assert.deepEqual(readSave({ ...profile, gladeLooks: raw }), { ...profile, gladeLooks: 'f' })
+  assert.deepEqual(readSave({ ...profile, glade: 'lfl', gladeLooks: 'lf' }), {
+    ...profile,
+    glade: 'l',
+    gladeLooks: 'l',
+  })
+})
 test('Все уровни и 365 ежедневных задач решаются без бонусов', () => {
   const levels = Array.from({ length: LEVELS }, (_, i) => i + 1)
   for (let d = 1; d <= 365; d++) {
@@ -117,7 +207,7 @@ test('У каждой карты собственная геометрия, вс
     complete(s)
     assert.equal(JSON.stringify(s), before)
   }
-  assert.equal(geometry.size, 180)
+  assert.equal(geometry.size, LEVELS)
   assert.ok(JSON.stringify(s).length < 4000)
 })
 
@@ -152,4 +242,112 @@ test('Восстановление хода не позволяет измени
   assert.deepEqual(readSave(JSON.stringify(save)), save)
   save.run.previous.delivered = true
   assert.equal(readSave(save), null)
+})
+
+test('букеты и лоза достижимы, отмена возвращает цветок и повтор не удваивает подарок', () => {
+  let count = 0
+  for (let level = 4; level <= LEGACY_LEVELS; level++) {
+    const cells = layout(level)
+    if (!cells.some((c) => c.bud)) continue
+    count++
+    const s = fresh()
+    s.stars = Array(level - 1).fill(3)
+    const r = (s.run = start(level)),
+      path = deal(r, cells)
+    let once = false
+    for (const i of path) {
+      assert.ok(pick(r, cells, i))
+      if (!once && r.bouquet) {
+        once = true
+        assert.ok(assist(r, cells, 'undo'))
+        assert.ok(!r.bouquet)
+        assert.ok(pick(r, cells, i))
+        assert.ok(r.bouquet)
+        assert.ok(readSave(JSON.stringify(s)))
+      }
+    }
+    assert.equal(complete(s).bouquet, true)
+    assert.equal(complete(s).bouquet, false)
+    assert.deepEqual(s.flowers, [level])
+  }
+  assert.ok(count >= 120)
+})
+
+test('Маршрут за букетами открывается после главы и не вытесняет задание дня', () => {
+  const s = { ...fresh(), stars: Array(14).fill(3), run: start(15), flowers: [5, 8, 10] }
+  assert.equal(bouquetTrail(s, 0).next, undefined)
+  s.stars.push(2)
+  assert.equal(bouquetTrail(s, 0).next, 4)
+  assert.equal(bouquetTrail(s, 1).next, undefined)
+  s.run = start(4)
+  assert.equal(bouquetTrail(s, 0).next, 7)
+  s.savedCampaign = s.run
+  s.run = start(20261215)
+  const before = structuredClone(s)
+  assert.equal(bouquetTrail(s, 0).next, undefined)
+  assert.deepEqual(s, before)
+})
+
+test('Каждая глава ведёт по пропущенным букетам без повторных звёзд, монет и подарков', () => {
+  const s = { ...fresh(), stars: Array(LEVELS).fill(3) }
+  for (let page = 0; page < gardens.length; page++) {
+    const end = chapterLast(page)
+    s.run = start(end)
+    for (let n = chapterFirst(page); n <= end; n++) {
+      if (!traits(n).bloom) continue
+      assert.equal(bouquetTrail(s, page).next, n)
+      s.run = start(n)
+      solve(s.run, layout(n))
+      const result = complete(s)
+      assert.ok(result.bouquet)
+      assert.equal(result.gift, undefined)
+      assert.equal(result.coins, 0)
+      assert.ok(readSave(JSON.stringify(s)))
+    }
+    assert.deepEqual(bouquetTrail(s, page).missing, [])
+    assert.equal(bouquetTrail(s, page).next, undefined)
+  }
+  assert.equal(
+    s.flowers.length,
+    Array.from({ length: LEVELS }, (_, i) => traits(i + 1).bloom).filter(Boolean).length
+  )
+  assert.equal(s.boosters.undo, 3 + s.flowers.length)
+  assert.equal(s.coins, 100)
+})
+
+test('Старая партия после последнего цветка сохраняет прогресс и отмену без новой награды', () => {
+  const save = readSave(JSON.stringify(beforeFlowers))
+  assert.deepEqual(save, beforeFlowers)
+  const cells = layoutForRun(save.run)
+  assert.ok(cells.every((c) => !c.bud && !c.vines))
+  assert.ok(assist(save.run, cells, 'undo'))
+  assert.deepEqual(save.run.tray, [4, 1, 1])
+  assert.ok(pick(save.run, cells, 32))
+  assert.deepEqual(save.run.board, beforeFlowers.run.board)
+  assert.equal(save.run.bouquet, undefined)
+  assert.deepEqual(readSave(JSON.stringify(save)), save)
+  const freshRun = start(4)
+  const newCells = layoutForRun(freshRun)
+  for (const id of [40, 37, 43, 32]) assert.ok(pick(freshRun, newCells, id))
+  assert.equal(freshRun.bouquet, true)
+  assert.ok(assist(freshRun, newCells, 'undo'))
+  assert.equal(freshRun.bouquet, false)
+  assert.deepEqual(readSave(JSON.stringify({ ...save, run: freshRun }))?.run, freshRun)
+})
+
+test('Во время задания дня можно восстановить старую кампанию с ходом на месте будущей лозы', () => {
+  const daily = { ...beforeVines, savedCampaign: beforeVines.run, run: start(20261215) }
+  const save = readSave(JSON.stringify(daily))
+  assert.deepEqual(save, daily)
+  const old = save.savedCampaign
+  const cells = layoutForRun(old)
+  assert.ok(assist(old, cells, 'undo'))
+  assert.ok(pick(old, cells, 32))
+  assert.deepEqual(old.board, beforeVines.run.board)
+  const modern = start(15)
+  assert.equal(pick(modern, layoutForRun(modern), 32), null)
+  // Преграды современных партий проверяются и при восстановлении последнего хода.
+  const impossible = structuredClone(beforeVines)
+  impossible.run.bouquet = false
+  assert.equal(readSave(impossible), null)
 })
