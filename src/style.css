@@ -1419,3 +1419,105 @@ body.fireflies #tray {
 #game[data-terrain='vines'] #progress {
   background: linear-gradient(#fff0b0, #fac18c 35%, #df7495 70%, #efb4a1);
 }
+
+/* Карточка использует собственные символы игры и не добавляет панели поверх поля. */
+.title i.plan-mark {
+  transform: rotate(9deg);
+}
+.goal-context {
+  margin: 0 0 8px;
+}
+.level-goals {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  text-align: left;
+}
+.level-goal {
+  display: grid;
+  grid-template-columns: 2em minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.45em;
+  padding: 0.55em;
+  margin-bottom: 0.33em;
+  border: 1px solid #e8ba70;
+  border-radius: 0.8em;
+  background: #fff9e2;
+}
+.goal-order {
+  background: #fff1d2;
+}
+.goal-bouquet {
+  background: #fff0e8;
+}
+.goal-icon {
+  position: relative;
+  display: block;
+  width: 2em;
+  height: 2em;
+}
+.goal-icon > .fruit {
+  inset: 0;
+  width: 2em;
+  height: 2em;
+}
+.level-goal strong,
+.level-goal small {
+  display: block;
+}
+.level-goal small {
+  line-height: 1.25;
+  color: #82502f;
+}
+.goal-value {
+  color: #395c24;
+  font-size: 0.81em;
+  white-space: nowrap;
+  padding: 0.35em 0.5em;
+  border-radius: 1em;
+  background: #e4f0ba;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.goal-guide {
+  padding: 0 0.55em;
+  border: 1px solid #dcb074;
+  margin-top: 0.55em;
+  border-radius: 0.7em;
+  text-align: left;
+  background: #fff5d5;
+}
+.goal-guide summary {
+  padding: 0.68em 0;
+  cursor: pointer;
+}
+.goal-guide summary:focus-visible {
+  outline: 2px solid #38661f;
+  outline-offset: 2px;
+}
+.goal-guide dl {
+  margin: 0 0 0.55em;
+  padding-top: 0.4em;
+  border-top: 1px solid #efd6ab;
+}
+.goal-guide dt span {
+  color: #8d5a35;
+}
+.goal-guide dd {
+  margin: 0.13em 0 0.55em;
+  font-size: 0.84em;
+  color: #82502f;
+  line-height: 1.22;
+}
+.goal-no-match {
+  min-height: 1em;
+}
+.targets button.suggested {
+  outline: 0.46em solid #fff5a2;
+  outline-offset: -0.46em;
+  box-shadow: inset 0 0 0 0.75em #3d881e;
+  border-radius: 18%;
+}
+.targets button.suggested:focus-visible {
+  outline-color: #fff;
+}

@@ -1,4 +1,5 @@
 import { featureNames } from './campaign.js'
+import { levelPlan, openTriple, terrainGuide } from './goals.js'
 import { boutique } from './boutique.js'
 import './style.css'
 import {
@@ -331,6 +332,7 @@ function select(id, rect) {
   const wasDelivered = save.run.delivered
   const move = pick(save.run, cells, id, capacity())
   if (!move) return
+  draw.advanceSuggestion(id)
   if (cells[id].bud && !save.run.mixes) {
     sparkle(rect.left + rect.width / 2, rect.top + rect.height / 2, 6)
     if (!hadBouquet && save.run.bouquet) toast('Букет собран!')
@@ -358,6 +360,7 @@ function use(k) {
   )
     return toast('Сначала нажмите «Отмена» или «Собрать три»')
   if (!assist(save.run, cells, k, capacity())) return
+  draw.suggest([])
   save.boosters[k]--
   play(k)
   if (k === 'magic') sparkle(innerWidth / 2, innerHeight * 0.47, 20)
@@ -570,6 +573,131 @@ function confirmRestart(level) {
     { yes: () => go(level), no: hide }
   )
 }
+function goalLine(symbol, title, detail, status = '', kind = '') {
+  return (
+    '<li class="level-goal ' +
+    kind +
+    '"><i class="goal-icon">' +
+    symbol +
+    '</i><div><strong>' +
+    title +
+    '</strong><small>' +
+    detail +
+    '</small></div>' +
+    (status ? '<b class="goal-value">' + status + '</b>' : '') +
+    '</li>'
+  )
+}
+
+function showGoals(preview = null, page = preview?.page) {
+  if (busy) return
+  const r = preview ? start(preview.level) : save.run
+  const positions = preview ? layoutForRun(r) : cells
+  const plan = levelPlan(r, positions, save)
+  const label = plan.daily ? 'Задание дня' : 'Уровень ' + r.level + ' · ' + gardens[chapter(r.level)]
+  const order = plan.order
+  const bouquet = plan.bouquet
+  let html = '<p class="goal-context small">' + label + '</p><ul class="level-goals">'
+  html += goalLine(
+    icon('plan'),
+    'Очистить поле',
+    'Главная цель: собрать все тройки.',
+    plan.made + ' / ' + plan.total
+  )
+  if (order) {
+    const detail = {
+      active: 'Соберите в числе первых 5 троек. Награда за победу: 15 монет.',
+      ready: 'Заказ готов. Выиграйте, чтобы получить 15 монет.',
+      late: 'Первые пять троек уже собраны. Выиграть уровень можно без заказа.',
+      repeat: '15 монет за заказ можно получить только при первой победе.',
+    }[order.state]
+    html += goalLine(
+      fruitIcon(order.fruit),
+      'Заказ кота · ' + fruitNames[order.fruit].toLowerCase(),
+      detail,
+      order.state === 'active' ? 'ещё ' + (5 - plan.made) : order.state === 'ready' ? 'Готов' : '',
+      'goal-order'
+    )
+  }
+  if (bouquet) {
+    const detail = {
+      active: 'Соберите все цветки до ' + bouquet.limit + '-й тройки. За победу с первым букетом +1 отмена.',
+      ready: 'Букет собран. Выиграйте, чтобы добавить его в коллекцию и получить отмену.',
+      owned: 'Этот букет уже в коллекции. Цветки всё ещё помогают снимать лозу.',
+      late: 'Букет не засчитается в этой партии. Его можно собрать при повторе.',
+    }[bouquet.state]
+    html += goalLine(
+      icon('flower'),
+      'Собрать букет',
+      detail,
+      bouquet.gathered + ' / ' + bouquet.planted,
+      'goal-bouquet'
+    )
+  }
+  if (plan.daily) {
+    html += goalLine(
+      icon('coin'),
+      'Награда дня',
+      plan.dailyReward ? 'За первую победу: 60 монет и помощник.' : 'Награда за эту карту уже получена.'
+    )
+  }
+  html += '</ul>'
+  if (plan.terrain.length)
+    html +=
+      '<details class="goal-guide"><summary>Преграды на поле · ' +
+      plan.terrain.length +
+      '</summary><dl>' +
+      plan.terrain
+        .map(
+          ({ kind, count }) =>
+            '<dt>' +
+            terrainGuide[kind][0] +
+            ' <span>· ' +
+            count +
+            '</span></dt><dd>' +
+            terrainGuide[kind][1] +
+            '</dd>'
+        )
+        .join('') +
+      '</dl></details>'
+
+  const handlers = { resume: hide }
+  if (preview) {
+    handlers.begin = preview.begin
+    html += action('begin', 'Играть')
+  } else {
+    const hint = openTriple(r, cells, capacity(), order?.state === 'active' ? order.fruit : undefined)
+    if (hint) {
+      handlers.hint = () => {
+        hide()
+        draw.suggest(hint.ids)
+        toast(
+          'Тройка · ' +
+            fruitNames[hint.fruit].toLowerCase() +
+            (hint.held ? ' · в лотке уже ' + hint.held : '')
+        )
+      }
+      html += action('hint', 'Найти тройку', 'blue')
+    } else {
+      html +=
+        '<p class="small goal-no-match">Из открытых плиток сейчас не собрать тройку, которая поместится в лоток.</p>'
+    }
+    html += action('resume', 'К игре')
+  }
+  if (page !== undefined) {
+    handlers.map = () => {
+      map(page)
+      modal.querySelector('[data-act="' + r.level + '"]')?.focus()
+    }
+    html += action('map', 'Назад к карте', 'blue')
+  }
+  show('Цели уровня', html, handlers)
+  // Если карточка заменила карту внутри открытого окна, старой кнопки уже нет.
+  const title = $('modal-title')
+  title.tabIndex = -1
+  title.focus({ preventScroll: true })
+}
+
 const trailLabel = (level) => 'За букетом · уровень ' + level
 const chapterGroups = [0, 12, 23, gardens.length]
 const bouquetCount = Array.from({ length: LEVELS }, (_, i) => traits(i + 1).bloom).filter(Boolean).length
@@ -654,8 +782,8 @@ function map(page = chapter(daily() ? save.savedCampaign?.level || 1 : save.run.
   const levels = Array.from({ length: size }, (_, i) => {
     const n = first + i
     handlers[n] = () => {
-      if (save.run.level === n && !finished()) return hide()
-      visit(n)
+      if (save.run.level === n && !finished()) return showGoals(null, page)
+      showGoals({ level: n, page, begin: () => visit(n) })
     }
     const label = n > unlocked ? icon('lock') : n + '<span>' + stars(save.stars[n - 1] || 0) + '</span>'
     const marked = save.stars[n - 1] && trail.levels.includes(n)
@@ -920,7 +1048,11 @@ async function boot() {
     play()
     shop()
   }
-  $('heading').onclick = $('map').onclick = () => {
+  $('heading').onclick = () => {
+    play()
+    showGoals()
+  }
+  $('map').onclick = () => {
     play()
     map()
   }

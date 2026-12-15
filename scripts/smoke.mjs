@@ -206,6 +206,88 @@ async function checkCompact(
 const act = (name) => '[data-act="' + name + '"]'
 const tiles = '.targets button'
 
+async function checkGoals() {
+  const seed = { ...fresh(), stars: [3] }
+  const p = await open('web', { seed, flat: true, viewport: { width: 360, height: 600 } })
+  await p.emulateMedia({ reducedMotion: 'reduce' })
+  const storageBefore = await p.evaluate(() => JSON.stringify(localStorage))
+  const heading = p.locator('#heading')
+  await heading.focus()
+  await p.keyboard.press('Enter')
+  assert.equal(await p.textContent('#modal-title'), 'Цели уровня')
+  assert.match(await p.textContent('.level-goals'), /Очистить поле/)
+  await p.keyboard.press('Escape')
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'heading')
+  await p.tap('#heading')
+  await p.tap(act('hint'))
+  assert.equal(await p.locator('dialog[open]').count(), 0)
+  assert.equal(await p.locator('.targets .suggested[aria-disabled=false]').count(), 3)
+  assert.equal(await p.locator('.targets .suggested:focus').count(), 1)
+  assert.match(await p.locator('.targets .suggested').first().getAttribute('aria-description'), /подсказки/)
+  assert.equal(
+    await p
+      .locator('.targets .suggested')
+      .first()
+      .evaluate((btn) => btn.getAnimations().length),
+    0
+  )
+  assert.equal(await p.evaluate(() => JSON.stringify(localStorage)), storageBefore)
+  await p.keyboard.press('Enter')
+  assert.equal(await p.locator('.filled').count(), 1)
+  assert.equal(await p.locator('.targets .suggested').count(), 2)
+
+  await p.tap('#map')
+  await p.tap(act('1'))
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'modal-title')
+  await p.tap(act('map'))
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.act), '1')
+  await p.tap(act('2'))
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'modal-title')
+  assert.match(await p.textContent('.goal-context'), /^Уровень 2/)
+  assert.equal(await p.textContent('#level'), 'Уровень 1')
+  assert.equal(await p.locator('.filled').count(), 1)
+  await p.tap(act('map'))
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.act), '2')
+  await p.tap(act('2'))
+  await p.tap(act('begin'))
+  assert.equal(await p.textContent('#modal-title'), 'Перейти на уровень 2?')
+  await p.tap(act('no'))
+  assert.equal(await p.locator('.filled').count(), 1)
+  await p.tap('#undo')
+  assert.equal(await p.locator('.filled').count(), 0)
+  assert.equal(await p.locator('.targets .suggested').count(), 0)
+  await p.tap('#map')
+  await p.tap(act('2'))
+  await p.tap(act('begin'))
+  assert.equal(await p.textContent('#level'), 'Уровень 2')
+  await p.close()
+
+  const n = await open('web', {
+    seed: { ...fresh(), stars: Array(499).fill(3), run: start(500) },
+    flat: true,
+    viewport: { width: 320, height: 320 },
+  })
+  await n.emulateMedia({ reducedMotion: 'reduce' })
+  await n.locator('#heading').focus()
+  await n.keyboard.press('Enter')
+  const box = await n.locator('#modal').boundingBox()
+  assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= 320 && box.y + box.height <= 320)
+  assert.match(await n.textContent('.level-goals'), /Заказ кота.*Собрать букет/)
+  assert.ok(await n.locator('#modal').evaluate((el) => el.scrollWidth <= el.clientWidth))
+
+  assert.equal(await n.locator(act('hint')).count(), 0)
+  assert.match(await n.textContent('.goal-no-match'), /не собрать тройку/)
+  await n.locator('.goal-guide summary').press('Space')
+  assert.equal(await n.locator('.goal-guide[open]').count(), 1)
+  assert.match(await n.textContent('.goal-guide'), /Грядки.*Печати/)
+  assert.ok(await n.locator('#modal').evaluate((el) => el.scrollHeight > el.clientHeight))
+  await n.locator(act('resume')).scrollIntoViewIfNeeded()
+  assert.ok(await n.locator('#modal').evaluate((el) => el.scrollTop > 0))
+  await n.tap(act('resume'))
+  assert.equal(await n.evaluate(() => document.activeElement.id), 'heading')
+  await n.close()
+}
+
 async function checkBouquetTrail() {
   const seed = {
     ...fresh(),
@@ -400,6 +482,8 @@ try {
   assert.equal(await legacy.textContent('#coins'), '237')
   await legacy.close()
   console.log('Legacy 1.0: progress, undo and fresh bloom rules after restart OK')
+  await checkGoals()
+  console.log('Level goals: preview, safe hint, keyboard, touch and compact reduced motion OK')
   await checkBouquetTrail()
   await checkNewTerrain(181, 'soil')
   await checkNewTerrain(196, 'seal')

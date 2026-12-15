@@ -252,7 +252,8 @@ export function createBoard(stage, onPick, onBlocked) {
     clueTimer
   let cells = [],
     buttons = [],
-    assists = new Map()
+    assists = new Map(),
+    suggested = new Set()
   // Отмена и смена раскладки не оставляют прежнюю подсветку на закрытой плитке.
   // Храним саму анимацию, чтобы не зависеть от её выдачи в getAnimations().
   const reveals = new Map()
@@ -299,8 +300,24 @@ export function createBoard(stage, onPick, onBlocked) {
     for (const id of ids) buttons[id].classList.add('clue')
     clueTimer = setTimeout(clearClues, 1750)
   }
+  function describe(id) {
+    const button = buttons[id]
+    const description = new Set(assists.get(id)?.descriptions)
+    if (suggested.has(id)) description.add('Плитка из подсказки тройки')
+    if (description.size) button.setAttribute('aria-description', [...description].join('. '))
+    else button.removeAttribute('aria-description')
+  }
+  function markSuggestions(ids) {
+    const changed = new Set([...suggested, ...ids])
+    suggested = new Set(ids)
+    for (const id of changed) {
+      buttons[id].classList.toggle('suggested', suggested.has(id))
+      describe(id)
+    }
+  }
   function buildTargets() {
     cancelReveals()
+    suggested.clear()
     targets.replaceChildren()
     buttons = cells.map((c, id) => {
       const btn = document.createElement('button')
@@ -339,7 +356,7 @@ export function createBoard(stage, onPick, onBlocked) {
       return btn
     })
   }
-  return (run, positions, animate = false) => {
+  function paint(run, positions, animate = false) {
     clearClues()
     const prior = new Map(cells === positions ? items.map((item) => [item.id, item]) : [])
     if (cells !== positions) {
@@ -435,9 +452,9 @@ export function createBoard(stage, onPick, onBlocked) {
       )
       btn.setAttribute('aria-disabled', String(!open))
       btn.tabIndex = open ? 0 : -1
-      const cue = assists.get(id)
-      if (cue) btn.setAttribute('aria-description', [...cue.descriptions].join('. '))
-      else btn.removeAttribute('aria-description')
+      if (!open) suggested.delete(id)
+      btn.classList.toggle('suggested', suggested.has(id))
+      describe(id)
       const reveal = earlier && !earlier.open && open && !animate
       items.push({
         id,
@@ -451,4 +468,13 @@ export function createBoard(stage, onPick, onBlocked) {
     cancelAnimationFrame(frame)
     render()
   }
+  paint.suggest = (ids) => {
+    markSuggestions(ids.filter((id) => buttons[id]?.tabIndex === 0 && !buttons[id].hidden))
+    const [first] = suggested
+    if (first !== undefined) buttons[first].focus({ preventScroll: true })
+  }
+  paint.advanceSuggestion = (id) => {
+    if (suggested.size) markSuggestions(suggested.has(id) ? [...suggested].filter((i) => i !== id) : [])
+  }
+  return paint
 }
