@@ -1,13 +1,18 @@
+import { featureNames } from './campaign.js'
 import { boutique } from './boutique.js'
 import './style.css'
 import {
   blooms,
   bouquetTrail,
+  blockers,
   assist,
   pick,
   LEVELS,
-  CHAPTER,
+  LEGACY_LEVELS,
+  isExpansion,
   chapter,
+  chapterFirst,
+  chapterLast,
   season,
   seasons,
   traits,
@@ -23,7 +28,7 @@ import {
   slotCount,
 } from './game.js'
 import { icon, paintIcons } from './icons.js'
-import { createBoard, decoded, fruitIcon, reduced } from './board.js'
+import { createBoard, decoded, fruitIcon, motionPreference, reduced } from './board.js'
 import { audioState, play, unlock } from './audio.js'
 import { connect, storage } from './platform.js'
 
@@ -43,7 +48,7 @@ let sdk,
 const toolNames = { undo: 'Отмена', shuffle: 'Перемешать', magic: 'Собрать три' }
 const toolHints = {
   undo: 'Вернуть последний ход',
-  shuffle: 'Снять замки и лёд, перемешать поле',
+  shuffle: 'Снять преграды, перемешать поле',
   magic: 'Собрать тройку из любых слоёв',
 }
 const colors = { undo: 'green', shuffle: 'blue', magic: 'violet' }
@@ -68,6 +73,13 @@ function pause(source, value) {
   else pauses.delete(source)
   sync()
 }
+motionPreference.addEventListener('change', () => {
+  if (!reduced()) return
+  // CSS снимает свои эффекты по media query, но не Web Animations API.
+  for (const id of ['stage', 'score', 'effects'])
+    for (const animation of $(id).getAnimations({ subtree: true })) animation.cancel()
+  $('effects').replaceChildren()
+})
 document.addEventListener('visibilitychange', () => pause('visibility', document.hidden))
 document.addEventListener('contextmenu', (e) => e.preventDefault())
 document.addEventListener('pointerdown', () => {
@@ -111,6 +123,22 @@ function sparkle(x, y, n = 9) {
   }
 }
 
+// Для каждого плода своя дуга, наклон и длительность. Выбор зависит от
+// плитки, а не от случайности; эффект не меняет ни ход, ни время блокировки.
+const flight = [
+  [15, -12, 194],
+  [11, 8, 205],
+  [18, 19, 201],
+  [22, -21, 182],
+  [21, 26, 192],
+  [14, -9, 215],
+  [25, 16, 185],
+  [8, -8, 241],
+  [9, 12, 236],
+  [17, -16, 219],
+  [19, 8, 204],
+  [16, 24, 226],
+]
 function fly(rect, move) {
   const box = $('tray').children[move.slot].getBoundingClientRect()
   if (reduced()) return
@@ -122,13 +150,16 @@ function fly(rect, move) {
   $('effects').append(el)
   const dx = box.x - rect.x + (box.width - rect.width) / 2
   const dy = box.y - rect.y + (box.height - rect.height) / 2
+  const [arc, tilt, duration] = flight[move.fruit]
   const anim = el.animate(
     [
       { transform: 'scale(1)' },
-      { transform: 'translate(' + dx * 0.32 + 'px,' + (dy * 0.2 - 12) + 'px) scale(1.13) rotate(6deg)' },
+      {
+        transform: `translate(${dx * 0.4}px, ${dy * 0.28 - arc}px) scale(1.13) rotate(${tilt}deg)`,
+      },
       { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + box.width / rect.width + ')' },
     ],
-    { duration: 218, easing: 'ease-in-out' }
+    { duration, easing: 'ease-in-out' }
   )
   anim.onfinish = () => {
     el.remove()
@@ -186,6 +217,7 @@ function hint(r, found) {
   clearTimeout(tipTimer)
   tips.textContent = ''
   const { planted, left, limit } = blooms(r, cells)
+  const terrain = traits(r.level)
   const flowers = left > 0 && !r.mixes
   const canEarn = flowers && found < limit && !daily() && !save.flowers?.includes(r.level)
   const order = r.target !== undefined && !save.stars[r.level - 1] && found < 5 && !r.delivered
@@ -200,7 +232,11 @@ function hint(r, found) {
   else if (r.level === 1 && !save.stars.length && found === 1 && !r.tray.length) {
     tips.textContent = 'Теперь очистите всё поле'
     tipTimer = setTimeout(() => (tips.textContent = ''), 2500)
-  } else if (canEarn) {
+  } else if (terrain.opener && !found && !r.mixes && terrain.feature === 'soil')
+    tips.textContent = 'Грядки: снимите соседей'
+  else if (terrain.opener && !found && !r.mixes && terrain.feature === 'seal')
+    tips.textContent = 'Капля открывает свою печать'
+  else if (canEarn) {
     // В финале главы сроки букета и заказа идут одновременно.
     tips.innerHTML =
       '<span class="flower"' +
@@ -232,7 +268,7 @@ function hint(r, found) {
   else if (!r.mixes && cells.some((c) => c.frost > found)) {
     const left = cells.find((c) => c.frost > found).frost - found
     tips.textContent = 'До таяния льда ' + left + (left === 1 ? ' тройка' : ' тройки')
-  } else if (traits(r.level).leaves && !found) tips.textContent = 'Под листьями спрятаны плоды'
+  } else if (terrain.leaves && !found) tips.textContent = 'Под листьями спрятаны плоды'
   else if (r.delivered && !save.stars[r.level - 1]) tips.textContent = 'Заказ собран · +15 за победу'
   else if (r.tray.length >= capacity() - 2)
     tips.textContent = 'Свободных мест в лотке — ' + (capacity() - r.tray.length)
@@ -244,6 +280,7 @@ function update(animate = false) {
   $('coins').textContent = save.coins
   $('coins').style.setProperty('--digits', String(save.coins).length)
   $('level').textContent = daily() ? 'Задание дня' : 'Уровень ' + r.level
+  $('game').dataset.terrain = traits(r.level).feature || ''
   $('score').textContent = found + ' / ' + needed
   $('progress').style.width = (100 * found) / needed + '%'
   $('sound').innerHTML = icon(save.sound ? 'sound' : 'muted')
@@ -343,7 +380,7 @@ function go(level) {
     save.savedCampaign = finished() ? start(Math.min(save.stars.length + 1, LEVELS)) : save.run
   }
   enter(start(level))
-  if (level % CHAPTER === 1 && level !== 1 && !daily() && !save.stars[level - 1])
+  if (level === chapterFirst(chapter(level)) && level !== 1 && !daily() && !save.stars[level - 1])
     toast('Новая глава · ' + gardens[chapter(level)])
 }
 
@@ -385,6 +422,11 @@ function hide() {
 }
 
 function accountInfo() {
+  if (sdk.progressUnavailable)
+    return (
+      '<p class="small">Сохранение недоступно. Ходы не записываются. Проверьте подключение и обновите игру.</p>' +
+      (sdk.authorized && sdk.service ? '<p class="small" id="account"></p>' : '')
+    )
   const status = sdk.write ? 'Сохранение на платформе' : 'Сохранение на устройстве'
   if (sdk.login)
     return (
@@ -408,13 +450,17 @@ async function login() {
         dispose()
         const account = storage(sdk)
         ;({ state: save, persist, dispose } = account)
-        if (!account.existing) {
+        if (!account.existing && !sdk.progressUnavailable) {
           Object.assign(save, guest)
           persist(true)
         }
         cells = layoutForRun(save.run)
         update(true)
-        result = account.existing ? 'Загружен прогресс Яндекс ID' : 'Вход выполнен'
+        result = sdk.progressUnavailable
+          ? 'Сохранение недоступно. Ходы не записываются'
+          : account.existing
+            ? 'Загружен прогресс Яндекс ID'
+            : 'Вход выполнен'
       }
     } else if (sdk.profile) {
       result = (await sdk.profile()) ? 'Профиль подключён' : 'Имя недоступно'
@@ -460,7 +506,7 @@ function themes() {
   }
   show(
     'Времена года',
-    '<p class="small">Каждые 45 уровней открывается новый фон для всего сада.</p><div class="season-options">' +
+    '<p class="small">Первые 135 уровней открывают осень, зиму и весну. Можно оставить фон главы или выбрать свой.</p><div class="season-options">' +
       list +
       '</div>' +
       action('auto', 'Менять по главам'),
@@ -499,6 +545,7 @@ function settings() {
             '<p>За победу без помощников вы получите три звезды. За один или два бонуса останутся две звезды, дальше — одна.</p>' +
             '<p>Ключ открывает замки. Собирайте тройки, чтобы растопить лёд. Перемешивание снимает обе преграды.</p>' +
             '<p>С четвёртого уровня ищите цветки. Соберите все до указанной тройки и победите, чтобы получить дополнительную отмену один раз за уровень. Цветки открывают лозу даже после срока. Перемешивание снимает лозу.</p>' +
+            '<p>Нажмите закрытую грядку, чтобы увидеть нужных соседей. Печать открывает плитка с каплей того же номера. Перемешивание снимает обе преграды.</p>' +
             '<p>После победы в главе откройте «Мой сад» и нажмите «За букетом». Маршрут ведёт только по уровням этой главы, где вы пропустили букет.</p>' +
             '<p>Заказ кота даёт 15 монет при первой победе. Соберите нужную тройку в числе первых пяти.</p>' +
             '<p>Каждая новая звезда приносит 10 монет. Каждые пять уровней — бонус. За главу вы получите наклейку.</p>' +
@@ -509,8 +556,9 @@ function settings() {
   )
   if ($('account')) {
     const label = sdk.authorized ? sdk.name || 'Вход выполнен' : 'Гость'
-    $('account').textContent =
-      sdk.service + ' · ' + label + ' · ' + (sdk.write ? 'Прогресс на платформе' : 'Прогресс на устройстве')
+    $('account').textContent = sdk.service + ' · ' + label
+    if (!sdk.progressUnavailable)
+      $('account').textContent += ' · ' + (sdk.write ? 'Прогресс на платформе' : 'Прогресс на устройстве')
   }
 }
 function confirmRestart(level) {
@@ -523,8 +571,16 @@ function confirmRestart(level) {
   )
 }
 const trailLabel = (level) => 'За букетом · уровень ' + level
+const chapterGroups = [0, 12, 23, gardens.length]
+const bouquetCount = Array.from({ length: LEVELS }, (_, i) => traits(i + 1).bloom).filter(Boolean).length
 function map(page = chapter(daily() ? save.savedCampaign?.level || 1 : save.run.level)) {
   const unlocked = Math.min(LEVELS, save.stars.length + 1)
+  const first = chapterFirst(page),
+    last = chapterLast(page),
+    size = last - first + 1,
+    terrain = traits(first),
+    group = page < 12 ? 0 : page < 23 ? 1 : 2,
+    groupFirst = chapterGroups[group]
   const trail = bouquetTrail(save, page)
   const visit = (n) => {
     if (!daily() && !finished() && (save.run.board.includes(-1) || save.run.mixes)) confirmRestart(n)
@@ -536,21 +592,67 @@ function map(page = chapter(daily() ? save.savedCampaign?.level || 1 : save.run.
     daily: () => (daily() ? go(save.savedCampaign?.level || unlocked) : go(today())),
   }
   if (trail.next) handlers.trail = () => visit(trail.next)
+  const groups =
+    save.stars.length < LEGACY_LEVELS && group === 0
+      ? ''
+      : '<nav class="districts" aria-label="Группы глав">' +
+        chapterGroups
+          .slice(0, -1)
+          .map((a, i) => {
+            const b = chapterGroups[i + 1]
+            handlers['area-' + i] = () => {
+              map(a)
+              modal.querySelector('[data-act="area-' + i + '"]')?.focus()
+            }
+            return (
+              '<button data-act="area-' +
+              i +
+              '" aria-pressed="' +
+              (i === group) +
+              '" aria-label="Главы с ' +
+              (a + 1) +
+              ' по ' +
+              b +
+              '">' +
+              (a + 1) +
+              '–' +
+              b +
+              '</button>'
+            )
+          })
+          .join('') +
+        '</nav>'
   const album = stickers
-    .map(
-      (f, i) =>
-        '<i class="' +
-        (page === i ? 'current' : '') +
+    .slice(groupFirst, chapterGroups[group + 1])
+    .map((f, index) => {
+      const i = groupFirst + index
+      const action = 'chapter-' + i
+      handlers[action] = () => {
+        map(i)
+        modal.querySelector('[data-act="' + action + '"]')?.focus()
+      }
+      return (
+        '<button class="chapter-pin' +
+        (i === page ? ' current' : '') +
+        '" data-act="' +
+        action +
+        '" aria-label="Глава ' +
+        (i + 1) +
+        ': ' +
+        gardens[i] +
+        '" aria-current="' +
+        (i === page) +
         '">' +
         '<span class="' +
-        (save.stars.length < (i + 1) * CHAPTER ? 'off' : '') +
+        (save.stars.length < chapterLast(i) ? 'off' : '') +
         '">' +
         fruitIcon(f) +
-        '</span></i>'
-    )
+        '</span></button>'
+      )
+    })
     .join('')
-  const levels = Array.from({ length: CHAPTER }, (_, i) => {
-    const n = page * CHAPTER + i + 1
+  const levels = Array.from({ length: size }, (_, i) => {
+    const n = first + i
     handlers[n] = () => {
       if (save.run.level === n && !finished()) return hide()
       visit(n)
@@ -574,10 +676,10 @@ function map(page = chapter(daily() ? save.savedCampaign?.level || 1 : save.run.
       '</button>'
     )
   }).join('')
-  const progress = Math.max(0, Math.min(CHAPTER, save.stars.length - page * CHAPTER))
+  const progress = Math.max(0, Math.min(size, save.stars.length - first + 1))
   const left = 5 - (progress % 5)
   const next =
-    progress < CHAPTER
+    progress < size
       ? 'До подарка ' + left + (left === 5 ? ' уровней' : left === 1 ? ' уровень' : ' уровня')
       : 'Наклейка получена'
   show(
@@ -585,31 +687,38 @@ function map(page = chapter(daily() ? save.savedCampaign?.level || 1 : save.run.
     '<p class="small">Букеты · ' +
       (save.flowers?.length || 0) +
       ' из ' +
-      Array.from({ length: LEVELS }, (_, i) => traits(i + 1).bloom).filter(Boolean).length +
+      bouquetCount +
       ' · В главе ' +
       (trail.levels.length - trail.missing.length) +
       '/' +
       trail.levels.length +
       '</p><div class="grove">' +
-      seasons[Math.floor(page / 3)] +
+      seasons[season(first)] +
       ' · ' +
       (page + 1) +
-      ' / 12 ' +
+      ' / ' +
+      gardens.length +
+      ' ' +
       icon('star') +
       save.stars.reduce((sum, n) => sum + n, 0) +
-      '</div><div class="album">' +
+      '</div>' +
+      groups +
+      '<div class="album">' +
       album +
       '</div>' +
       '<div class="pageturn"><button class="round" data-act="prev" aria-label="Назад">‹</button><h2>' +
       gardens[page] +
       '</h2><button class="round" data-act="next" aria-label="Вперёд">›</button></div>' +
+      (terrain.feature ? '<p class="small chapter-feature">' + featureNames[terrain.feature] + '</p>' : '') +
       '<div class="lvls">' +
       levels +
       '</div><div class="chapter-art"><i>' +
       fruitIcon(stickers[page]) +
       '</i><div>' +
       progress +
-      ' / 15 · ' +
+      ' / ' +
+      size +
+      ' · ' +
       next +
       '</div></div>' +
       (trail.next ? action('trail', trailLabel(trail.next), 'blue') : '') +
@@ -649,11 +758,11 @@ function victory(result) {
         ? '<p class="full-bloom">Все букеты главы собраны!</p>'
         : '') +
       (result.tip ? '<p class="small">В том числе 15 монет за заказ</p>' : '') +
-      (result.gift && !daily() && save.run.level % 45 === 0 && !last
+      (result.gift && !daily() && save.run.level < LEGACY_LEVELS && save.run.level % 45 === 0
         ? '<p>Новый фон · ' + seasons[season(save.run.level + 1)] + '</p>'
         : '') +
       (result.gift ? '<p>Подарок · ' + toolNames[result.gift] + ' +1</p>' : '') +
-      (!daily() && save.run.level % CHAPTER === 0
+      (!daily() && traits(save.run.level).boss
         ? '<div class="chapter-art"><i>' +
           fruitIcon(stickers[chapter(save.run.level)]) +
           '</i>Наклейка в саду · ' +
@@ -684,6 +793,18 @@ function failure() {
 }
 
 function shop(message = '') {
+  if (sdk.progressUnavailable) {
+    show(
+      'Магазин недоступен',
+      '<p>Завершите сверку сохранения: проверьте подключение и обновите игру.</p>' +
+        (sdk.golden ? '<p>Золотой лоток активен</p>' : '') +
+        (sdk.effect ? '<p>Оформление «Светлячки» доступно</p>' : '') +
+        action('back', 'К игре'),
+      { back: hide }
+    )
+    return
+  }
+
   const handlers = {}
   let html = '<div class="stat">' + icon('coin') + save.coins + '</div>'
   for (const [name, cost] of Object.entries(costs)) {
@@ -770,17 +891,19 @@ async function boot() {
   paintIcons()
   ;[sdk] = await Promise.all([connect(pause), decoded, document.fonts.ready])
   ;({ state: save, persist, dispose } = storage(sdk))
-  draw = createBoard($('stage'), select, (mark) =>
-    toast(
-      mark === 'vine'
-        ? 'Сначала соберите все плитки с цветками'
-        : mark === 'lock'
-          ? 'Нужна плитка с ключом'
-          : mark === 'ice'
-            ? 'Собирайте тройки, чтобы растопить лёд'
-            : 'Сначала снимите плитки сверху'
-    )
-  )
+  draw = createBoard($('stage'), select, (mark, id) => {
+    const messages = {
+      vine: isExpansion(save.run.level)
+        ? 'Сначала освободите цветки лозы'
+        : 'Сначала соберите все плитки с цветками',
+      lock: 'Нужна плитка с ключом',
+      ice: 'Собирайте тройки, чтобы растопить лёд',
+      soil: 'Снимите подсвеченных соседей',
+      seal: 'Нужна капля №' + (cells[id].seal?.number ?? ''),
+    }
+    toast(messages[mark] || 'Сначала снимите плитки сверху')
+    return blockers(save.run, cells, id, mark)
+  })
   cells = layoutForRun(save.run)
   $('sound').onclick = () => {
     save.sound = !save.sound
@@ -814,6 +937,7 @@ async function boot() {
   if (finished() || full()) hide()
   sdk.ready()
   pause('loading', false)
+  if (sdk.progressUnavailable) toast('Сохранение недоступно. Ходы не записываются')
   if (sdk.web && location.hash === '#store') shop('Проверьте статус покупки')
 }
 boot().catch((error) => {

@@ -3,7 +3,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   LEVELS,
-  CHAPTER,
+  LEGACY_LEVELS,
+  chapterFirst,
+  chapterLast,
+  gardens,
   bouquetTrail,
   traits,
   layout,
@@ -122,7 +125,7 @@ test('У каждой карты собственная геометрия, вс
     complete(s)
     assert.equal(JSON.stringify(s), before)
   }
-  assert.equal(geometry.size, 180)
+  assert.equal(geometry.size, LEVELS)
   assert.ok(JSON.stringify(s).length < 4000)
 })
 
@@ -161,7 +164,7 @@ test('Восстановление хода не позволяет измени
 
 test('букеты и лоза достижимы, отмена возвращает цветок и повтор не удваивает подарок', () => {
   let count = 0
-  for (let level = 4; level <= 180; level++) {
+  for (let level = 4; level <= LEGACY_LEVELS; level++) {
     const cells = layout(level)
     if (!cells.some((c) => c.bud)) continue
     count++
@@ -205,10 +208,10 @@ test('Маршрут за букетами открывается после г�
 
 test('Каждая глава ведёт по пропущенным букетам без повторных звёзд, монет и подарков', () => {
   const s = { ...fresh(), stars: Array(LEVELS).fill(3) }
-  for (let page = 0; page < LEVELS / CHAPTER; page++) {
-    const end = (page + 1) * CHAPTER
+  for (let page = 0; page < gardens.length; page++) {
+    const end = chapterLast(page)
     s.run = start(end)
-    for (let n = end - CHAPTER + 1; n <= end; n++) {
+    for (let n = chapterFirst(page); n <= end; n++) {
       if (!traits(n).bloom) continue
       assert.equal(bouquetTrail(s, page).next, n)
       s.run = start(n)
@@ -222,7 +225,10 @@ test('Каждая глава ведёт по пропущенным букет�
     assert.deepEqual(bouquetTrail(s, page).missing, [])
     assert.equal(bouquetTrail(s, page).next, undefined)
   }
-  assert.equal(s.flowers.length, 130)
+  assert.equal(
+    s.flowers.length,
+    Array.from({ length: LEVELS }, (_, i) => traits(i + 1).bloom).filter(Boolean).length
+  )
   assert.equal(s.boosters.undo, 3 + s.flowers.length)
   assert.equal(s.coins, 100)
 })

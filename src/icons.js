@@ -3,6 +3,10 @@ const paw =
 const star =
   'M32 4Q35 4 41 21L59 23Q63 24 60 28L47 40L50 56Q50 61 46 59L32 51L17 59Q13 61 14 56L17 40L4 28Q0 24 5 23L23 21Q29 4 32 4Z'
 const icons = {
+  soil: '<path d="M7 39Q32 17 57 39L52 55H12Z" fill="#9e612f" stroke="#542f20" stroke-width="3"/><path d="M14 43Q24 35 33 42M32 46Q42 36 52 43" fill="none" stroke="#e8aa55" stroke-width="3"/><path d="M31 38V21" stroke="#496a2c" stroke-width="4"/><path d="M32 28Q13 30 14 12Q30 11 32 28M31 24Q30 8 50 9Q49 24 31 24Z" fill="#9ad34d" stroke="#346434" stroke-width="2"/>',
+  drop: '<path d="M31 3Q35 3 39 13C45 23 57 32 57 43C57 54 46 62 32 62S7 54 7 43C7 33 18 23 25 13Z" fill="#e1fff5" stroke="#206e71" stroke-width="4"/><path d="M17 44Q14 39 22 31" fill="none" stroke="#79cfc9" stroke-width="4"/>',
+  seal: '<path d="M32 4L58 17V47L32 60L6 47V17Z" fill="#d5ddff" stroke="#3b49a7" stroke-width="4"/><path d="M32 10L50 20V43L32 54L14 43V20Z" fill="#f3f5ff" stroke="#95a7f4" stroke-width="3"/>',
+
   flower:
     '<g fill="currentColor">' +
     [0, 72, 144, 216, 288]

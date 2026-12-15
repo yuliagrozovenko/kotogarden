@@ -2,7 +2,39 @@ import { connectYandexStore } from './market.js'
 import { fresh, readSave } from './game.js'
 import { PRODUCT } from './product.js'
 export { PRODUCT }
-const key = 'kotogarden_v1'
+const legacyKey = 'kotogarden_v1'
+const key = 'kotogarden_v2'
+const hasData = (value) => value != null && value !== ''
+
+function progress(platform, current, previous, decode = readSave) {
+  platform.modernProgress = hasData(current)
+  platform.remote = platform.modernProgress ? decode(current) : readSave(previous)
+  if (platform.modernProgress && !platform.remote) throw Error('Unrecognized expansion save')
+}
+
+// В масштабной кампании два массива занимают основную часть лимита Bridge.
+// Формат JSON игры и облачная запись Яндекса остаются обычными.
+function packBridge(state) {
+  return JSON.stringify({
+    ...state,
+    stars: state.stars.join(''),
+    flowers: state.flowers?.map((n) => n.toString(36).padStart(2, '0')).join(''),
+  })
+}
+function unpackBridge(value) {
+  try {
+    const data = JSON.parse(value)
+    if (!data || !/^[123]*$/.test(data.stars) || typeof data.stars !== 'string') return null
+    data.stars = [...data.stars].map(Number)
+    if (data.flowers !== undefined) {
+      if (typeof data.flowers !== 'string' || !/^(?:[0-9a-z]{2})*$/.test(data.flowers)) return null
+      data.flowers = (data.flowers.match(/../g) || []).map((n) => parseInt(n, 36))
+    }
+    return readSave(data)
+  } catch {
+    return null
+  }
+}
 function limit(promise, ms = 3500) {
   let timer
   return Promise.race([
@@ -59,6 +91,8 @@ export async function yandex(window, paid, pause) {
         await sdk.auth.openAuthDialog()
         platform.remote = null
         platform.write = null
+        platform.modernProgress = false
+        platform.progressUnavailable = false
         platform.product = null
         platform.offers = {}
         platform.premium = platform.golden = platform.effect = false
@@ -76,13 +110,18 @@ export async function yandex(window, paid, pause) {
         return platform.authorized
       }
     } else platform.login = null
-    const data = await limit(player.getData([key]))
-    platform.remote = readSave(data[key])
+    try {
+      const data = await limit(current.getData([key, legacyKey]))
+      progress(platform, data[key], data[legacyKey])
+    } catch {
+      platform.progressUnavailable = true
+      return
+    }
     platform.write = (state) => current.setData({ [key]: state }, true)
   }
   async function store() {
     const payments = await limit(sdk.getPayments({ signed: false }))
-    await connectYandexStore(platform, payments, player, key, limit)
+    await connectYandexStore(platform, payments, player, key, limit, legacyKey)
   }
   await cloud().catch(() => {
     player = null
@@ -144,22 +183,34 @@ export async function vk(bridge, query, pause) {
     if (detail.type === 'VKWebAppViewRestore') pause('sdk', false)
   })
   async function cloud() {
-    const { keys } = await limit(bridge.send('VKWebAppStorageGet', { keys: [key] }))
-    platform.remote = readSave(keys.find((k) => k.key === key)?.value)
-    platform.write = (state) => bridge.send('VKWebAppStorageSet', { key, value: JSON.stringify(state) })
+    const { keys } = await limit(bridge.send('VKWebAppStorageGet', { keys: [key, legacyKey] }))
+    progress(
+      platform,
+      keys.find((k) => k.key === key)?.value,
+      keys.find((k) => k.key === legacyKey)?.value,
+      unpackBridge
+    )
+    platform.write = async (state) => {
+      const value = packBridge(state)
+      if (new TextEncoder().encode(value).length > 4096) throw Error('Bridge save too large')
+      const response = await limit(bridge.send('VKWebAppStorageSet', { key, value }))
+      if (response?.result !== true) throw Error('Bridge did not confirm save')
+    }
   }
   async function ads() {
     const args = { ad_format: 'reward' }
     if (!(await limit(bridge.send('VKWebAppCheckNativeAds', args)))?.result) return
     platform.ad = async () => (await bridge.send('VKWebAppShowNativeAds', args))?.result === true
   }
-  await Promise.allSettled([cloud(), ads()])
+  const [saved] = await Promise.allSettled([cloud(), ads()])
+  if (saved.status === 'rejected') platform.progressUnavailable = true
   if (import.meta.env?.MODE === 'vk-paid' && query.has('sign')) {
     const { host } = await import('./host.js')
     // A failed signed session must not overwrite the platform or another environment.
     platform.write = null
     try {
       await host(platform, bridge, query, readSave)
+      if (platform.server) platform.progressUnavailable = false
     } catch {
       platform.identity += '_offline'
       platform.remote = null
@@ -194,10 +245,48 @@ export async function connect(pause) {
   return basic()
 }
 
+// Смена порядка полей в JSON не является сменой партии. Сюда входят
+// также последний ход и эффекты, которые должна восстановить отмена.
+function runSignature(run) {
+  if (!run) return null
+  const p = run.previous
+  return JSON.stringify([
+    run.level,
+    run.board,
+    run.tray,
+    run.target,
+    run.delivered,
+    run.bouquet,
+    run.assists,
+    run.mixes,
+    p ? [p.id, p.fruit, p.tray, p.delivered, p.bouquet] : null,
+  ])
+}
+function retainsProgress(remote, local) {
+  if (!local) return true
+  const bouquets = new Set(remote.flowers)
+  return (
+    remote.updated >= local.updated &&
+    remote.stars.length >= local.stars.length &&
+    local.stars.every((stars, i) => remote.stars[i] >= stars) &&
+    (local.flowers ?? []).every((n) => bouquets.has(n)) &&
+    remote.daily >= local.daily &&
+    remote.coins >= local.coins &&
+    Object.keys(local.boosters).every((name) => remote.boosters[name] >= local.boosters[name]) &&
+    runSignature(remote.run) === runSignature(local.run) &&
+    runSignature(remote.savedCampaign) === runSignature(local.savedCampaign)
+  )
+}
+
 // Writes are serialized. While one is in flight, only retain the latest state.
 export function storage(platform) {
   const localKey = key + ':' + platform.identity
-  let local = null
+  const legacyLocalKey = legacyKey + ':' + platform.identity
+  let local = null,
+    modernLocal = false,
+    reread = false,
+    forceRemote = false,
+    confirmed = null
   const flag = localKey + ':reread'
   platform.reread = () => {
     try {
@@ -205,15 +294,40 @@ export function storage(platform) {
     } catch {}
   }
   try {
-    if (localStorage.getItem(flag) && platform.write) {
-      localStorage.removeItem(flag)
-      localStorage.removeItem(localKey)
-    } else local = readSave(localStorage.getItem(localKey))
+    reread = !!localStorage.getItem(flag)
+    const current = localStorage.getItem(localKey)
+    if (hasData(current)) {
+      local = readSave(current)
+      modernLocal = !!local
+      if (!modernLocal && !platform.modernProgress && !(platform.server && platform.remote))
+        platform.progressUnavailable = true
+    } else if (
+      reread ||
+      ((!platform.modernProgress || platform.server) && !localStorage.getItem(legacyLocalKey + ':reread'))
+    ) {
+      local = readSave(localStorage.getItem(legacyLocalKey))
+    }
+    if (reread) {
+      confirmed = readSave(platform.remote)
+      // Не заменяем локальную партию старым слотом или пустым ответом.
+      forceRemote = !!(
+        platform.write &&
+        confirmed &&
+        (platform.server || platform.modernProgress) &&
+        !platform.progressUnavailable &&
+        (!hasData(current) || modernLocal) &&
+        retainsProgress(confirmed, local)
+      )
+    }
   } catch {
     /* private browsing */
   }
+  if (reread && !forceRemote) platform.progressUnavailable = true
+  if (platform.progressUnavailable) platform.conflict = true
+  const rereadFallback = reread ? structuredClone(local || confirmed || fresh()) : null
+  const legacyCloud = !platform.modernProgress && !platform.server
   let state =
-    local && (!platform.remote || local.updated >= platform.remote.updated)
+    local && (!platform.remote || (modernLocal && legacyCloud) || local.updated >= platform.remote.updated)
       ? local
       : platform.remote || fresh()
   if (platform.server && platform.remote && local && platform.revision !== local.serverRevision) local = null
@@ -221,6 +335,7 @@ export function storage(platform) {
     // Retain a newer offline snapshot only if its base revision still matches.
     if (!local || platform.revision !== local.serverRevision) state = structuredClone(platform.remote)
   }
+  if (reread) state = forceRemote ? structuredClone(confirmed) : rereadFallback
   const write = platform.write
   let inFlight = Promise.resolve()
   const cache = () => {
@@ -229,7 +344,21 @@ export function storage(platform) {
         localKey,
         JSON.stringify(platform.server ? { ...state, serverRevision: platform.revision } : state)
       )
-    } catch {}
+      return true
+    } catch {
+      return false
+    }
+  }
+  if (forceRemote) {
+    if (cache()) {
+      try {
+        localStorage.removeItem(flag)
+      } catch {}
+    } else {
+      state = rereadFallback
+      platform.progressUnavailable = true
+      platform.conflict = true
+    }
   }
   let timer,
     pending,
@@ -237,7 +366,15 @@ export function storage(platform) {
     retries = 0,
     disposed = false
   async function flush() {
-    if (disposed || writing || !pending || platform.conflict || platform.uncertain) return
+    if (
+      disposed ||
+      writing ||
+      !pending ||
+      platform.progressUnavailable ||
+      platform.conflict ||
+      platform.uncertain
+    )
+      return
     writing = true
     clearTimeout(timer)
     const next = pending
@@ -263,7 +400,7 @@ export function storage(platform) {
     timer = setTimeout(flush, 1700 * 2 ** retries)
   }
   function persist(immediate = false) {
-    if (disposed || platform.conflict || platform.uncertain) return
+    if (disposed || platform.progressUnavailable || platform.conflict || platform.uncertain) return
     state.updated = Math.max(state.updated + 1, Date.now())
     cache()
     if (!write || platform.conflict) return
@@ -276,7 +413,7 @@ export function storage(platform) {
     platform.transfer = async () => {
       await inFlight.catch(() => {})
       if (pending) await flush()
-      if (disposed || pending || writing || platform.conflict) return false
+      if (disposed || pending || writing || platform.progressUnavailable || platform.conflict) return false
       const ok = await platform.withdraw(state)
       if (ok) cache()
       return ok

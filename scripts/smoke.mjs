@@ -3,7 +3,7 @@ import { beforeFlowers } from '../test/legacy.js'
 import { readFile, mkdir } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
 import assert from 'node:assert/strict'
-import { start, deal, layout, fresh, LEVELS } from '../src/game.js'
+import { start, deal, layout, fresh, LEVELS, LEGACY_LEVELS, blocked, blockers, pick } from '../src/game.js'
 
 const browser = await launchBrowser()
 const errors = []
@@ -64,7 +64,7 @@ async function open(
         getPlayer:async()=>({getUniqueID:()=>localStorage.auth?'123':'guest',getName:()=>'Кира',
           isAuthorized:()=>!!localStorage.auth,
           getData:async()=>localStorage.auth?window.account||{}:{},
-          setData:async(data)=>{if(localStorage.auth)window.saved=data.kotogarden_v1; calls.push('save')}}),
+          setData:async(data)=>{if(localStorage.auth)window.saved=data.kotogarden_v2; calls.push('save')}}),
         getPayments:async()=>{calls.push('payments');return {
           getCatalog:async()=>[{id:'golden_tray',price:'75 ЯН'}],
           getPurchases:async()=>localStorage.owned?[{productID:'golden_tray'}]:[],
@@ -262,6 +262,91 @@ async function checkBouquetTrail() {
   await p.close()
 }
 
+async function checkNewTerrain(level, kind) {
+  const seed = { ...fresh(), stars: Array(level - 1).fill(3), run: start(level) }
+  const route = deal(seed.run, layout(level))
+  const p = await open('web', { seed, flat: kind === 'soil', viewport: { width: 360, height: 600 } })
+  await p.screenshot({ path: 'release/screens/terrain-' + level + '.png' })
+  const simulation = structuredClone(seed.run)
+  const cells = layout(level)
+  const play = (ids) =>
+    p.evaluate((ids) => {
+      const tiles = document.querySelectorAll('.targets button')
+      for (const id of ids) tiles[id].click()
+    }, ids)
+  let pair
+  for (const id of route) {
+    const barrier = cells.findIndex(
+      (_, i) =>
+        blocked(simulation, cells, i) === kind && blockers(simulation, cells, i, kind).join() === '' + id
+    )
+    if (barrier >= 0) {
+      pair = [barrier, id]
+      break
+    }
+    await play([id])
+    assert.ok(pick(simulation, cells, id))
+  }
+  assert.ok(pair)
+  const [barrier, prerequisite] = pair
+  const tile = p.locator(tiles).nth(barrier)
+  const key = p.locator(tiles).nth(prerequisite)
+  assert.equal(await tile.getAttribute('tabindex'), '-1')
+  assert.match(
+    await key.getAttribute('aria-description'),
+    kind === 'soil' ? /соседей грядки/ : /Открывает печать/
+  )
+  await p.keyboard.press('Tab')
+  await key.focus()
+  assert.equal(await tile.evaluate((e) => e.classList.contains('clue')), true)
+  const prior = await p.locator('.filled').count()
+  const tap = async () => {
+    await tile.tap({ force: true })
+    assert.equal(await p.locator('.filled').count(), prior)
+    assert.equal(await key.evaluate((e) => e.classList.contains('clue')), true)
+  }
+  const inspectReveal = (hold) =>
+    key.evaluate(
+      (button, { barrier, hold }) => {
+        // Читаем анимации в самом клике, после обработчика игры.
+        button.addEventListener(
+          'click',
+          () => {
+            const current = document.querySelectorAll('.targets button')[barrier].getAnimations()
+            button.dataset.revealCount = current.length
+            if (hold) {
+              window.previousReveal = current[0]
+              window.previousReveal?.pause()
+            }
+          },
+          { once: true }
+        )
+      },
+      { barrier, hold }
+    )
+  await tap()
+  await inspectReveal(true)
+  await key.tap()
+  assert.equal(await tile.getAttribute('aria-disabled'), 'false')
+  const previous = await p.evaluateHandle(() => window.previousReveal)
+  assert.equal(await previous.evaluate((animation) => animation?.playState), 'paused')
+  await p.tap('#undo')
+  assert.equal(await tile.getAttribute('aria-disabled'), 'true')
+  await p.emulateMedia({ reducedMotion: 'reduce' })
+  await p.waitForFunction(
+    (animation) => matchMedia('(prefers-reduced-motion: reduce)').matches && animation.playState === 'idle',
+    previous
+  )
+  await previous.dispose()
+  await tap()
+  await inspectReveal(false)
+  await key.tap()
+  assert.equal(await tile.getAttribute('aria-disabled'), 'false')
+  assert.equal(await key.getAttribute('data-reveal-count'), '0')
+  assert.equal(await tile.evaluate((e) => e.getAnimations().length), 0)
+  await p.close()
+}
+
 try {
   await mkdir('release/screens', { recursive: true })
   const page = await open('offline')
@@ -316,6 +401,9 @@ try {
   await legacy.close()
   console.log('Legacy 1.0: progress, undo and fresh bloom rules after restart OK')
   await checkBouquetTrail()
+  await checkNewTerrain(181, 'soil')
+  await checkNewTerrain(196, 'seal')
+  console.log('Expansion: soil, seals, dependency hints, undo and reduced motion OK')
   console.log('Bouquet trail: daily, cancel, replay, flower flight, reduced motion and chapter completion OK')
   const web = await open('web', { viewport: { width: 390, height: 844 } })
   await web.screenshot({ path: 'release/screens/mobile.png' })
@@ -421,12 +509,12 @@ try {
   await vk.click('#settings')
   assert.match(await vk.textContent('#account'), /ВКонтакте/)
   await vk.close()
-  for (const n of [46, 95, LEVELS]) {
+  for (const n of [46, 95, LEGACY_LEVELS, 495, LEVELS]) {
     const seed = { ...fresh(), stars: Array(n - 1).fill(3), run: start(n), coins: n === LEVELS ? 99999 : 100 }
     const p = await open('web', { seed, flat: false })
     assert.equal(await p.textContent('#level'), 'Уровень ' + n)
     await p.screenshot({ path: 'release/screens/level-' + n + '.png' })
-    if (n === 95 || n === LEVELS) await checkCompact(p)
+    if ([95, LEGACY_LEVELS, 495, LEVELS].includes(n)) await checkCompact(p)
     if (n === 46) {
       await p.click('#settings')
       await p.click(act('theme'))
@@ -434,22 +522,36 @@ try {
       await p.click('.season-choice[data-act="0"]')
       assert.equal(await p.locator('body').getAttribute('data-season'), '0')
     }
-    if (n === LEVELS) {
-      assert.match(await p.textContent('#tip'), /0\/4 до 5-й тройки/)
+    if (n === LEGACY_LEVELS || n === LEVELS) {
+      const buds = n === LEGACY_LEVELS ? /0\/4 до 5-й тройки/ : /0\/5 до 6-й тройки/
+      assert.match(await p.textContent('#tip'), buds)
       assert.equal(await p.locator('#tip .target').count(), 1)
       const ids = deal(seed.run, layout(n))
       await p.locator(tiles).nth(ids[0]).tap()
-      assert.equal(await p.locator('[data-mark=lock]:visible').count(), 0)
+      if (n === LEGACY_LEVELS) assert.equal(await p.locator('[data-mark=lock]:visible').count(), 0)
       await p.evaluate((ids) => {
         const buttons = document.querySelectorAll('.targets button')
         for (const id of ids) buttons[id].click()
       }, ids.slice(1))
       assert.equal(await p.locator(tiles + ':visible').count(), 0)
       await p.waitForSelector(act('next'), { timeout: 20000 })
-      assert.equal(await p.textContent('#modal-title'), 'Сад собран')
+      assert.equal(await p.textContent('#modal-title'), n === LEGACY_LEVELS ? 'Урожай собран' : 'Сад собран')
       await p.click(act('next'))
-      assert.equal(await p.locator('.level:disabled').count(), 0)
-      assert.equal(await p.locator('.album .off').count(), 0)
+      if (n === LEGACY_LEVELS) {
+        assert.equal(await p.textContent('#level'), 'Уровень 181')
+        await p.reload()
+        await p.waitForSelector('#game')
+        assert.equal(await p.textContent('#level'), 'Уровень 181')
+        await p.click('#map')
+        assert.match(await p.textContent('.grove'), /13 \/ 34/)
+        await p.click(act('area-2'))
+        assert.match(await p.textContent('.grove'), /24 \/ 34/)
+        await p.click(act('chapter-33'))
+        assert.equal(await p.locator('.level:disabled').count(), 5)
+      } else {
+        assert.equal(await p.locator('.level:enabled').count(), 5)
+        assert.equal(await p.locator('.album .off').count(), 0)
+      }
     }
     await p.close()
   }

@@ -1,3 +1,5 @@
+import { beds, campaignProfile, expansion, plant } from './campaign.js'
+
 export const fruitNames = [
   'Клубника',
   'Виноград',
@@ -25,14 +27,28 @@ export const gardens = [
   'Грушевый цвет',
   'Кукурузный луг',
   'Черничная поляна',
+  ...expansion.map(([name]) => name),
 ]
-export const stickers = [5, 0, 4, 2, 1, 7, 8, 10, 3, 9, 11, 6]
+export const stickers = [5, 0, 4, 2, 1, 7, 8, 10, 3, 9, 11, 6, ...expansion.map((entry) => entry[3])]
 export const CHAPTER = 15
-export const LEVELS = gardens.length * CHAPTER
+export const LEGACY_LEVELS = 180
+export const LEVELS = 500
 export const chapter = (level) => Math.floor((level - 1) / CHAPTER)
-export const season = (level) => (level > LEVELS ? level % 4 : Math.floor(chapter(level) / 3))
+export const isExpansion = (level) => level > LEGACY_LEVELS && level <= LEVELS
+export const chapterFirst = (page) => page * CHAPTER + 1
+export const chapterLast = (page) => Math.min((page + 1) * CHAPTER, LEVELS)
+export const season = (level) =>
+  level > LEVELS
+    ? level % 4
+    : isExpansion(level)
+      ? expansion[chapter(level) - 12][4]
+      : Math.floor(chapter(level) / 3)
 export const seasons = ['Лето', 'Осень', 'Зима', 'Весна']
 export function traits(level) {
+  if (isExpansion(level)) {
+    const p = campaignProfile(level)
+    return { ...p, boss: p.finale }
+  }
   const boss = level % CHAPTER === 0
   return {
     bloom: level >= 4 && (boss || level % 3 !== 0),
@@ -149,7 +165,29 @@ export function layoutForRun(run) {
   return layout(run.level, run.bouquet !== undefined)
 }
 
+function link(cells) {
+  // Only trim from the top, so a lower tile never disappears under a floating one.
+  while (cells.length % 3) cells.pop()
+  cells.forEach((cell) => {
+    cell.above = cells.flatMap((c, i) =>
+      c.z > cell.z && Math.abs(c.x - cell.x) < 1 && Math.abs(c.y - cell.y) < 1 ? [i] : []
+    )
+  })
+}
+
 export function layout(level, flowers = true) {
+  if (isExpansion(level)) {
+    const profile = campaignProfile(level)
+    const cells = beds(level, rng(Math.imul(level, 19661)), profile)
+    link(cells)
+    const path = route(
+      cells.map(() => 0),
+      cells,
+      dealRandom(level, 0)
+    )
+    plant(cells, path, profile, flowers)
+    return cells
+  }
   const difficulty = level > LEVELS ? 27 : level
   const pattern = level === 1 ? 0 : 1 + ((level * 7 + chapter(level) * 4) % (shapes.length - 1))
   const rows = shapes[pattern].slice(0, difficulty < 5 ? 2 : 3)
@@ -177,13 +215,7 @@ export function layout(level, flowers = true) {
       }
     })
   )
-  // Only trim from the top, so a lower tile never disappears under a floating one.
-  while (cells.length % 3) cells.pop()
-  cells.forEach((cell) => {
-    cell.above = cells.flatMap((c, i) =>
-      c.z > cell.z && Math.abs(c.x - cell.x) < 1 && Math.abs(c.y - cell.y) < 1 ? [i] : []
-    )
-  })
+  link(cells)
   const { ice, gate, bloom } = traits(level)
   if (ice || gate || bloom) {
     // Place locks after the key in the constructive solution. Frost starts
@@ -226,7 +258,15 @@ export function blocked(r, cells, id, found = r.board.length / 3 - remaining(r))
   if (cell.requires !== undefined && r.board[cell.requires] >= 0) return 'lock'
   if (cell.frost > found) return 'ice'
   if (cell.vines?.some((i) => r.board[i] >= 0)) return 'vine'
+  if (cell.soil?.some((i) => r.board[i] >= 0)) return 'soil'
+  if (cell.seal && r.board[cell.seal.key] >= 0) return 'seal'
   return ''
+}
+
+export function blockers(run, cells, id, obstruction) {
+  const c = cells[id]
+  const ids = obstruction === 'soil' ? c.soil : obstruction === 'seal' ? [c.seal.key] : []
+  return ids.filter((i) => run.board[i] >= 0)
 }
 
 export function free(cells, board, i) {
@@ -263,7 +303,13 @@ export function deal(run, cells) {
     for (let i = 0; i < Math.floor(amount / 3); i++) groups.push(f)
   }
   order.push(...singles)
-  const batch = run.level <= 2 ? 1 : run.level <= 10 ? 2 : 3
+  const batch = isExpansion(run.level)
+    ? campaignProfile(run.level).batch
+    : run.level <= 2
+      ? 1
+      : run.level <= 10
+        ? 2
+        : 3
   const colors = shuffled(groups, random)
   for (let i = 0; i < colors.length; i += batch) {
     order.push(
@@ -282,7 +328,9 @@ export function deal(run, cells) {
 export function start(level) {
   const cells = layout(level)
   const palette = [0, 1, 2, 5, 6, 4, 7, 3, 8, 9, 10, 11]
-  const kinds = Math.min(12, 6 + Math.floor(level / 4)) - (level > 16 && level % 5 === 2 ? 3 : 0)
+  const kinds = isExpansion(level)
+    ? campaignProfile(level).kinds
+    : Math.min(12, 6 + Math.floor(level / 4)) - (level > 16 && level % 5 === 2 ? 3 : 0)
   if (level > 4) {
     const favorite = stickers[chapter(level)] ?? 0
     const index = palette.indexOf(favorite)
@@ -312,11 +360,11 @@ export function blooms(run, cells) {
 // Маршрут выводится из уже выданных наград. Не храним в сохранении ещё один
 // указатель уровня: после повтора, перезагрузки и смены профиля он мог бы устареть.
 export function bouquetTrail(save, page) {
-  const levels = Array.from({ length: CHAPTER }, (_, i) => page * CHAPTER + i + 1).filter(
-    (n) => traits(n).bloom
-  )
+  const first = chapterFirst(page)
+  const last = chapterLast(page)
+  const levels = Array.from({ length: last - first + 1 }, (_, i) => first + i).filter((n) => traits(n).bloom)
   const missing = levels.filter((n) => !save.flowers?.includes(n))
-  const available = save.stars.length >= (page + 1) * CHAPTER && save.run.level <= LEVELS
+  const available = save.stars.length >= last && save.run.level <= LEVELS
   const next = available ? (missing.find((n) => n > save.run.level) ?? missing[0]) : undefined
   return { levels, missing, next }
 }
@@ -437,6 +485,7 @@ function validRun(r, unlocked) {
     !r.tray.every(isFruit)
   )
     return false
+  if (isExpansion(r.level) && traits(r.level).bloom && typeof r.bouquet !== 'boolean') return false
   const cells = layoutForRun(r)
   if (r.board.length !== cells.length) return false
   if (

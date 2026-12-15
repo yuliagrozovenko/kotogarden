@@ -1,23 +1,42 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { storage } from '../src/platform.js'
+import { storage, vk, yandex } from '../src/platform.js'
+import { deal, fresh, layout, LEVELS, pick, start, traits } from '../src/game.js'
+import { EFFECT, PRODUCT } from '../src/product.js'
 
-function setup(t, write) {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+function environment(t, memory = new Map()) {
   const restore = []
   for (const name of ['window', 'document', 'localStorage']) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, name)
-    const value = name === 'localStorage' ? { getItem: () => null, setItem: () => {} } : new EventTarget()
+    const value =
+      name === 'localStorage'
+        ? {
+            getItem: (key) => memory.get(key) ?? null,
+            setItem: (key, value) => memory.set(key, value),
+            removeItem: (key) => memory.delete(key),
+          }
+        : new EventTarget()
     Object.defineProperty(globalThis, name, { value, configurable: true })
     restore.push(() =>
       previous ? Object.defineProperty(globalThis, name, previous) : Reflect.deleteProperty(globalThis, name)
     )
   }
-  const store = storage({ identity: 'test', write })
+  const cleanup = []
   t.after(() => {
-    store.dispose()
-    for (const reset of restore) reset()
+    try {
+      for (const fn of cleanup) fn()
+    } finally {
+      for (const reset of restore) reset()
+    }
   })
+  return (fn) => cleanup.push(fn)
+}
+
+function setup(t, write) {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const cleanup = environment(t)
+  const store = storage({ identity: 'test', write })
+  cleanup(store.dispose)
   return store
 }
 const settle = () => new Promise((resolve) => setImmediate(resolve))
@@ -61,4 +80,353 @@ test('newest snapshot wins even if an earlier write fails in flight', async (t) 
   t.mock.timers.tick(1700)
   await settle()
   assert.deepEqual(seen, [true, false])
+})
+
+test('локальное сохранение в 1.2 не заменяется более новой записью старой версии', (t) => {
+  const prior = { ...fresh(), coins: 321, updated: 500 }
+  const memory = new Map([['kotogarden_v1:migrate', JSON.stringify(prior)]])
+  const cleanup = environment(t, memory)
+  const p = { identity: 'migrate' }
+  const first = storage(p)
+  assert.deepEqual(first.state, prior)
+  first.state.coins++
+  first.persist()
+  first.dispose()
+  const extended = memory.get('kotogarden_v2:migrate')
+  assert.equal(memory.get('kotogarden_v1:migrate'), JSON.stringify(prior))
+  memory.set(
+    'kotogarden_v1:migrate',
+    JSON.stringify({ ...prior, coins: 50, updated: Number.MAX_SAFE_INTEGER })
+  )
+  const next = storage(p)
+  cleanup(next.dispose)
+  assert.equal(next.state.coins, 322)
+  assert.equal(memory.get('kotogarden_v2:migrate'), extended)
+})
+
+test('копия старой версии с требованием перечитать облако не импортируется', (t) => {
+  const cloud = { ...fresh(), updated: 400, coins: 130 }
+  const cleanup = environment(
+    t,
+    new Map([
+      ['kotogarden_v1:migrate', JSON.stringify({ ...cloud, updated: 500, coins: 999 })],
+      ['kotogarden_v1:migrate:reread', '1'],
+    ])
+  )
+  const store = storage({ identity: 'migrate', write: async () => {}, remote: cloud })
+  cleanup(store.dispose)
+  assert.equal(store.state.coins, 130)
+})
+
+function yandexBridge(memory, writes, failRead = false) {
+  return {
+    YaGames: {
+      init: async () => ({
+        getPlayer: async () => ({
+          getUniqueID: () => 'synthetic',
+          isAuthorized: () => true,
+          async getData(keys) {
+            assert.deepEqual(keys, ['kotogarden_v2', 'kotogarden_v1'])
+            if (failRead) throw Error('Read failed')
+            return structuredClone(memory)
+          },
+          async setData(data) {
+            assert.deepEqual(Object.keys(data), ['kotogarden_v2'])
+            Object.assign(memory, structuredClone(data))
+            writes.push(data)
+          },
+        }),
+      }),
+    },
+  }
+}
+
+test('Яндекс переносит v1 при первом ходе, но затем v1 не перекрывает v2 даже с более поздней датой', async (t) => {
+  const old = { ...fresh(), updated: 500, coins: 120 }
+  const memory = { kotogarden_v1: old }
+  const local = new Map()
+  const cleanup = environment(t, local)
+  const writes = []
+  let p = await yandex(yandexBridge(memory, writes), false, () => {})
+  const a = storage(p)
+  assert.deepEqual(a.state, old)
+  assert.equal(writes.length, 0)
+  a.state.coins++
+  a.persist(true)
+  await settle()
+  a.dispose()
+  assert.equal(writes.length, 1)
+  assert.deepEqual(memory.kotogarden_v1, old)
+  assert.equal(memory.kotogarden_v2.coins, 121)
+  memory.kotogarden_v1 = { ...old, updated: Number.MAX_SAFE_INTEGER, coins: 900 }
+  local.delete('kotogarden_v2:ya_synthetic')
+  local.set('kotogarden_v1:ya_synthetic', JSON.stringify(memory.kotogarden_v1))
+  p = await yandex(yandexBridge(memory, writes), false, () => {})
+  const b = storage(p)
+  cleanup(b.dispose)
+  assert.equal(b.state.coins, 121)
+})
+
+test('при ошибке чтения или битом v2 Яндекс не записывает ни облако, ни локальную пустую партию', async (t) => {
+  const old = fresh()
+  const local = new Map()
+  environment(t, local)
+  const writes = []
+  for (const failRead of [false, true]) {
+    const p = await yandex(
+      yandexBridge({ kotogarden_v1: old, kotogarden_v2: { truncated: true } }, writes, failRead),
+      false,
+      () => {}
+    )
+    assert.equal(p.progressUnavailable, true)
+    assert.equal(p.write, undefined)
+    const s = storage(p)
+    s.persist(true)
+    assert.equal(local.size, 0)
+    s.dispose()
+  }
+  assert.deepEqual(writes, [])
+})
+
+test('Bridge для VK и ОК хранит 500 уровней с дневной партией в отдельном компактном ключе', async () => {
+  const previous = JSON.stringify({ ...fresh(), coins: 401 })
+  const dense = {
+    ...fresh(),
+    stars: Array(LEVELS).fill(3),
+    flowers: Array.from({ length: LEVELS }, (_, i) => i + 1)
+      .filter((n) => traits(n).bloom)
+      .reverse(),
+    updated: Number.MAX_SAFE_INTEGER,
+    boosters: {
+      undo: Number.MAX_SAFE_INTEGER,
+      shuffle: Number.MAX_SAFE_INTEGER,
+      magic: Number.MAX_SAFE_INTEGER,
+    },
+    coins: Number.MAX_SAFE_INTEGER,
+    daily: 99991231,
+    savedCampaign: start(500),
+    run: start(20271231),
+    theme: 3,
+    hideEffect: true,
+  }
+  for (const r of [dense.run, dense.savedCampaign]) {
+    const cells = layout(r.level)
+    for (const id of deal(r, cells).slice(0, -1)) assert.ok(pick(r, cells, id))
+  }
+  for (const client of ['vk', 'ok']) {
+    const memory = { kotogarden_v1: previous }
+    const writes = []
+    const bridge = {
+      subscribe() {},
+      async send(method, data) {
+        if (method === 'VKWebAppStorageGet') {
+          assert.deepEqual(data.keys, ['kotogarden_v2', 'kotogarden_v1'])
+          return { keys: data.keys.map((key) => ({ key, value: memory[key] || '' })) }
+        }
+        if (method === 'VKWebAppStorageSet') {
+          assert.equal(data.key, 'kotogarden_v2')
+          assert.ok(Buffer.byteLength(data.value) < 2250, 'capacity: ' + Buffer.byteLength(data.value))
+          assert.ok(Buffer.byteLength(JSON.stringify(data)) < 2350)
+          memory[data.key] = data.value
+          writes.push(data)
+        }
+        return { result: true }
+      },
+    }
+    const params = new URLSearchParams({ vk_user_id: 17, vk_client: client, sign: 'synthetic' })
+    let p = await vk(bridge, params, () => {})
+    assert.equal(p.remote.coins, 401)
+    await p.write(dense)
+    assert.equal(memory.kotogarden_v1, previous)
+    assert.equal(writes.length, 1)
+    p = await vk(bridge, params, () => {})
+    assert.deepEqual(p.remote, dense)
+    memory.kotogarden_v2 = '{'
+    p = await vk(bridge, params, () => {})
+    assert.equal(p.progressUnavailable, true)
+    assert.equal(p.write, undefined)
+    assert.equal(writes.length, 1)
+  }
+})
+
+function unfinished() {
+  const snapshot = {
+    ...fresh(),
+    stars: Array(500).fill(3),
+    flowers: [496],
+    daily: 20261214,
+    updated: 500,
+    run: start(500),
+  }
+  const cells = layout(500)
+  assert.ok(pick(snapshot.run, cells, deal(snapshot.run, cells)[0]))
+  return snapshot
+}
+
+test('повторное чтение после неопределённого перевода не теряет локальную кампанию и коллекцию', async (t) => {
+  const local = unfinished(),
+    cloud = { ...local, coins: local.coins + 100, updated: local.updated + 1 },
+    level490 = { ...cloud, stars: Array(489).fill(3), run: start(490), flowers: [] },
+    legacy = { ...fresh(), stars: Array(180).fill(3), run: start(180) },
+    variants = [
+      { remote: null, modernProgress: true },
+      { remote: { damaged: true }, modernProgress: true },
+      { remote: legacy, modernProgress: false },
+      { remote: level490, server: true, revision: 3 },
+      { remote: { ...cloud, run: start(500) }, modernProgress: true },
+      { remote: { ...cloud, flowers: [] }, modernProgress: true },
+      { remote: { ...cloud, updated: local.updated - 1 }, modernProgress: true },
+      { remote: { ...cloud, daily: local.daily - 1 }, modernProgress: true },
+    ]
+  const memory = new Map()
+  environment(t, memory)
+  for (const candidate of variants) {
+    const frozen = JSON.stringify(local)
+    memory.set('kotogarden_v1:migrate', JSON.stringify(legacy))
+    memory.set('kotogarden_v2:migrate', frozen)
+    memory.set('kotogarden_v2:migrate:reread', '1')
+    const p = {
+      identity: 'migrate',
+      write: async () => assert.fail('cloud write during uncertain recovery'),
+      withdraw: async () => assert.fail('second withdrawal during uncertain recovery'),
+      ...candidate,
+    }
+    const s = storage(p)
+    assert.equal(p.progressUnavailable, true, JSON.stringify(candidate))
+    assert.deepEqual(s.state, local)
+    s.state.coins++
+    s.persist(true)
+    assert.equal(await p.transfer(), false)
+    assert.equal(memory.get('kotogarden_v2:migrate'), frozen)
+    assert.equal(memory.get('kotogarden_v2:migrate:reread'), '1')
+    assert.equal(memory.get('kotogarden_v1:migrate'), JSON.stringify(legacy))
+    s.dispose()
+  }
+})
+
+test('дневная партия и отложенный сад сохраняются при повторном чтении; равноценный ответ завершает сверку', async (t) => {
+  const prior = unfinished()
+  const day = start(20261215)
+  const cells = layout(day.level)
+  assert.ok(pick(day, cells, deal(day, cells)[0]))
+  const local = { ...prior, run: day, savedCampaign: prior.run }
+  const cloud = { ...local, updated: local.updated + 1, coins: local.coins + 100 }
+  const memory = new Map([
+    ['kotogarden_v2:migrate', JSON.stringify(local)],
+    ['kotogarden_v2:migrate:reread', '1'],
+  ])
+  environment(t, memory)
+  const writes = []
+  const p = { identity: 'migrate', write: async (s) => writes.push(s), modernProgress: true }
+  for (const remote of [
+    { ...cloud, run: start(day.level) },
+    { ...cloud, savedCampaign: start(500) },
+    { ...cloud, savedCampaign: null },
+  ]) {
+    const sdk = { ...p, remote }
+    const s = storage(sdk)
+    assert.deepEqual(s.state, local)
+    assert.equal(sdk.progressUnavailable, true)
+    assert.equal(memory.get('kotogarden_v2:migrate:reread'), '1')
+    s.persist(true)
+    s.dispose()
+  }
+  const sdk = { ...p, remote: cloud }
+  const s = storage(sdk)
+  assert.deepEqual(s.state, cloud)
+  assert.equal(memory.has('kotogarden_v2:migrate:reread'), false)
+  assert.deepEqual(JSON.parse(memory.get('kotogarden_v2:migrate')), cloud)
+  assert.deepEqual(writes, [])
+  s.dispose()
+})
+
+test('ошибка локальной записи при сверке оставляет прежний снимок и не снимает флаг', async (t) => {
+  const local = unfinished()
+  const memory = new Map([
+    ['kotogarden_v2:migrate', JSON.stringify(local)],
+    ['kotogarden_v2:migrate:reread', '1'],
+  ])
+  environment(t, memory)
+  localStorage.setItem = () => {
+    throw Error('QuotaExceededError')
+  }
+  const p = {
+    identity: 'migrate',
+    write: async () => assert.fail('must not overwrite cloud'),
+    modernProgress: true,
+    remote: { ...local, updated: local.updated + 1, coins: local.coins + 100 },
+  }
+  const s = storage(p)
+  assert.equal(p.progressUnavailable, true)
+  assert.equal(p.conflict, true)
+  assert.deepEqual(s.state, local)
+  s.persist(true)
+  assert.equal(memory.get('kotogarden_v2:migrate:reread'), '1')
+  assert.deepEqual(JSON.parse(memory.get('kotogarden_v2:migrate')), local)
+  s.dispose()
+})
+
+test('Яндекс не открывает покупку на несверённом уровне 500, но оставляет профиль и прежний предмет', async (t) => {
+  const local = unfinished()
+  const key = 'kotogarden_v2:ya_synthetic'
+  const memory = new Map([
+    [key, JSON.stringify(local)],
+    [key + ':reread', '1'],
+  ])
+  environment(t, memory)
+  const data = { kotogarden_v1: fresh() }
+  const writes = []
+  const purchases = []
+  const player = {
+    getUniqueID: () => 'synthetic',
+    getName: () => 'Профиль',
+    isAuthorized: () => true,
+    getData: async (keys) => Object.fromEntries(keys.map((key) => [key, structuredClone(data[key])])),
+    setData: async (copy) => {
+      Object.assign(data, structuredClone(copy))
+      writes.push(copy)
+    },
+  }
+  const api = {
+    YaGames: {
+      init: async () => ({
+        getPlayer: async () => player,
+        getPayments: async () => ({
+          getPurchases: async () => [{ productID: EFFECT, purchaseToken: 'existing' }],
+          getCatalog: async () => [
+            { id: PRODUCT, price: '75 ЯН', priceValue: '75', priceCurrencyCode: 'YAN' },
+          ],
+          purchase: async ({ id, developerPayload }) => {
+            purchases.push(id)
+            return { productID: id, purchaseToken: 'mock-new', developerPayload }
+          },
+        }),
+      }),
+    },
+  }
+
+  let p = await yandex(api, true, () => {})
+  const first = storage(p)
+  assert.equal(first.state.run.level, 500)
+  assert.equal(p.conflict, true)
+  assert.equal(p.authorized, true)
+  assert.equal(p.name, 'Профиль')
+  assert.equal(p.effect, true)
+  assert.ok(p.offers[PRODUCT])
+  assert.equal(await p.buy(PRODUCT), false)
+  assert.deepEqual(purchases, [])
+  assert.deepEqual(writes, [])
+  assert.equal(memory.get(key + ':reread'), '1')
+  first.dispose()
+
+  data.kotogarden_v2 = { ...local, coins: local.coins + 100, updated: local.updated + 1 }
+  p = await yandex(api, true, () => {})
+  const second = storage(p)
+  assert.equal(p.conflict, undefined)
+  assert.equal(memory.has(key + ':reread'), false)
+  assert.equal(p.effect, true)
+  assert.equal(await p.buy(PRODUCT), true)
+  assert.deepEqual(purchases, [PRODUCT])
+  assert.equal(p.golden, true)
+  second.dispose()
 })

@@ -1,10 +1,26 @@
 import * as THREE from 'three'
 import fruits from './art/fruit.webp'
-import { fruitNames, blocked, remaining, traits } from './game.js'
+import { fruitNames, blocked, blockers, remaining, traits } from './game.js'
 import { icon } from './icons.js'
 
-export const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+export const motionPreference = matchMedia('(prefers-reduced-motion: reduce)')
+export const reduced = () => motionPreference.matches
 const tileSize = 256
+// Тон эмали и прожилки подбираются к силуэту плода, но не кодируют доступность.
+const glaze = [
+  '#ff8b89',
+  '#c8a9eb',
+  '#ffdf6e',
+  '#eaa7a6',
+  '#ffc069',
+  '#cde584',
+  '#a6c1ed',
+  '#9ad9aa',
+  '#efb47f',
+  '#d2de92',
+  '#cdaa9f',
+  '#fbdb93',
+]
 const art = new Image()
 art.src = fruits
 export const decoded = art.decode()
@@ -29,6 +45,25 @@ function paintFace(f) {
   grad.addColorStop(1, '#ffe3ab')
   p.fillStyle = grad
   p.fillRect(0, 0, 256, 256)
+  const halo = p.createRadialGradient(111, 106, 16, 125, 131, 146)
+  halo.addColorStop(0, glaze[f] + 'b8')
+  halo.addColorStop(0.82, glaze[f] + '24')
+  halo.addColorStop(1, glaze[f] + '00')
+  p.fillStyle = halo
+  p.fillRect(10, 10, 236, 236)
+  p.strokeStyle = '#b87a423b'
+  p.lineWidth = 2
+  p.beginPath()
+  p.roundRect(16, 14, 224, 222, 29)
+  p.stroke()
+  p.strokeStyle = '#fff9e0aa'
+  p.lineWidth = 4
+  p.beginPath()
+  p.moveTo(32, 54)
+  p.quadraticCurveTo(32, 34, 57, 32)
+  p.moveTo(201, 216)
+  p.quadraticCurveTo(224, 213, 225, 195)
+  p.stroke()
   p.shadowColor = '#8d3f0860'
   p.shadowBlur = 10
   p.shadowOffsetY = 8
@@ -148,7 +183,7 @@ function webGL(canvas, faces, context) {
     if (canvas.width !== width) renderer.setSize(width, height, false)
     for (const group of pool) if (group) group.visible = false
     for (const item of items) {
-      const { id, f, open, c, scale, rise } = item
+      const { id, f, open, c, scale, squash, rise } = item
       let g = pool[id]
       if (!g) {
         g = pool[id] = new THREE.Group()
@@ -160,7 +195,7 @@ function webGL(canvas, faces, context) {
       g.visible = true
       const [x, y] = projection(c)
       g.position.set(x, y + rise, c.z * 0.32 + rise)
-      g.scale.setScalar(scale)
+      g.scale.set(scale * squash, scale, scale)
       g.children[1].material = materials[open ? 0 : 1][f]
     }
     renderer.render(scene, camera)
@@ -183,7 +218,7 @@ function flat(canvas, faces) {
       const [x, y] = projection(item.c)
       ctx.save()
       ctx.translate(x, -y - item.rise)
-      ctx.scale(item.scale, item.scale)
+      ctx.scale(item.scale * item.squash, item.scale)
       ctx.beginPath()
       ctx.roundRect(-0.485, -0.39, 0.97, 0.97, 0.15)
       ctx.fillStyle = '#cc7927'
@@ -213,17 +248,23 @@ export function createBoard(stage, onPick, onBlocked) {
   const draw = gl ? webGL(canvas, faces, gl) : flat(canvas, faces)
   let items = [],
     frame,
-    hover = -1
+    hover = -1,
+    clueTimer
   let cells = [],
-    buttons = []
+    buttons = [],
+    assists = new Map()
   function render(now = performance.now()) {
     let next = false
+    const still = reduced()
     for (const item of items) {
-      const t = reduced() ? 1 : Math.max(0, Math.min((now - item.at) / 240, 1))
+      const t = still ? 1 : Math.max(0, Math.min((now - item.at) / 240, 1))
       const a = 1 - t
       const focused = hover === item.id && item.open
-      item.scale = (1 + 1.65 * a * a - 2.65 * a * a * a) * (focused ? 1.045 : 1)
-      item.rise = (focused ? 0.068 : 0) + a * 0.3
+      const pulse = item.reveal ? Math.sin(Math.PI * t) : 0
+      const dealBounce = item.reveal ? 1 : 1 + 1.65 * a * a - 2.65 * a * a * a
+      item.scale = (dealBounce + 0.045 * pulse) * (focused ? 1.045 : 1)
+      item.squash = 1 - (item.reveal === 'leaf' ? 0.18 * pulse : 0)
+      item.rise = (focused ? 0.068 : 0) + (item.reveal ? 0.09 * pulse : a * 0.3)
       if (t < 1) next = true
     }
     draw(items)
@@ -233,6 +274,16 @@ export function createBoard(stage, onPick, onBlocked) {
     if (!frame) frame = requestAnimationFrame(render)
   }
   new ResizeObserver(refresh).observe(stage)
+  function clearClues() {
+    clearTimeout(clueTimer)
+    for (const button of buttons) button.classList.remove('clue')
+  }
+  function showClues(ids) {
+    clearClues()
+    if (!ids?.length) return
+    for (const id of ids) buttons[id].classList.add('clue')
+    clueTimer = setTimeout(clearClues, 1750)
+  }
   function buildTargets() {
     targets.replaceChildren()
     buttons = cells.map((c, id) => {
@@ -251,8 +302,11 @@ export function createBoard(stage, onPick, onBlocked) {
         c.z
       btn.onclick = () =>
         btn.getAttribute('aria-disabled') === 'true'
-          ? onBlocked(btn.dataset.mark)
+          ? showClues(onBlocked(btn.dataset.mark, id))
           : onPick(id, btn.getBoundingClientRect())
+      btn.onfocus = () => {
+        if (btn.matches(':focus-visible')) showClues(assists.get(id)?.tiles)
+      }
       btn.onpointerenter = (e) => {
         if (e.pointerType === 'mouse') {
           hover = id
@@ -270,6 +324,8 @@ export function createBoard(stage, onPick, onBlocked) {
     })
   }
   return (run, positions, animate = false) => {
+    clearClues()
+    const prior = new Map(cells === positions ? items.map((item) => [item.id, item]) : [])
     if (cells !== positions) {
       cells = positions
       hover = -1
@@ -279,40 +335,74 @@ export function createBoard(stage, onPick, onBlocked) {
     const now = performance.now()
     const found = cells.length / 3 - remaining(run)
     const leaves = traits(run.level).leaves
+    const obstructions = cells.map((_, id) => blocked(run, cells, id, found))
+    assists = new Map()
+    for (const [id, obstruction] of obstructions.entries()) {
+      if (obstruction !== 'soil' && obstruction !== 'seal') continue
+      const summary =
+        obstruction === 'soil' ? 'Один из соседей грядки' : 'Открывает печать №' + cells[id].seal.number
+      for (const need of blockers(run, cells, id, obstruction)) {
+        if (obstructions[need]) continue
+        if (!assists.has(need)) assists.set(need, { tiles: [], descriptions: new Set() })
+        const cue = assists.get(need)
+        cue.tiles.push(id)
+        cue.descriptions.add(summary)
+      }
+    }
     cells.forEach((c, id) => {
       const f = run.board[id],
         btn = buttons[id]
       btn.hidden = f < 0
       if (f < 0) return
-      const obstruction = blocked(run, cells, id, found)
+      const obstruction = obstructions[id]
       const open = !obstruction
       const mark =
         obstruction === 'covered'
           ? leaves
             ? 'leaves'
             : ''
-          : obstruction || (c.key && !run.mixes ? 'key' : '')
+          : obstruction || (!run.mixes && (c.key ? 'key' : c.sealKey ? 'drop' : '')) || ''
+      const seal = mark === 'seal' ? c.seal.number : mark === 'drop' ? c.sealKey : 0
       btn.classList.toggle('bud', !!(open && c.bud && !run.mixes))
       const previous = btn.dataset.mark
+      const earlier = prior.get(id)
       if (previous !== mark) {
         btn.dataset.mark = mark
         btn.innerHTML =
           mark === 'vine'
             ? '<i class="ivy">❧</i>'
-            : mark && mark !== 'leaves'
-              ? '<i>' + icon(mark) + '</i>'
-              : ''
-        if (previous && !mark && !animate && !reduced()) {
+            : seal
+              ? '<i class="sigil">' + icon(mark) + '<b>' + seal + '</b></i>'
+              : mark && mark !== 'leaves'
+                ? '<i>' + icon(mark) + '</i>'
+                : ''
+        if (earlier && !earlier.open && open && !animate && !reduced()) {
           btn.animate(
             [
-              { background: '#fffcba', opacity: 0.8 },
+              {
+                background:
+                  previous === 'ice'
+                    ? '#b7f5ff'
+                    : previous === 'vine' || previous === 'soil'
+                      ? '#dbea82'
+                      : '#fffcba',
+                opacity: 0.82,
+              },
               { background: 'transparent', opacity: 0 },
             ],
             { duration: 280 }
           )
         }
       }
-      const prefix = { vine: 'Лоза · ', ice: 'Лёд · ', lock: 'Замок · ', key: 'Ключ · ' }
+      const prefix = {
+        vine: 'Лоза · ',
+        ice: 'Лёд · ',
+        lock: 'Замок · ',
+        key: 'Ключ · ',
+        soil: 'Грядка · ',
+        seal: 'Печать №' + seal + ' · ',
+        drop: 'Капля №' + seal + ' · ',
+      }
       btn.setAttribute(
         'aria-label',
         mark === 'leaves'
@@ -321,12 +411,17 @@ export function createBoard(stage, onPick, onBlocked) {
       )
       btn.setAttribute('aria-disabled', String(!open))
       btn.tabIndex = open ? 0 : -1
+      const cue = assists.get(id)
+      if (cue) btn.setAttribute('aria-description', [...cue.descriptions].join('. '))
+      else btn.removeAttribute('aria-description')
+      const reveal = earlier && !earlier.open && open && !animate
       items.push({
         id,
         c,
         f: mark === 'leaves' ? fruitNames.length : f,
         open,
-        at: animate ? now + (c.y + 2) * 26 + c.z * 30 : 0,
+        at: animate ? now + (c.y + 2) * 26 + c.z * 30 : reveal ? now : (earlier?.at ?? 0),
+        reveal: reveal ? (previous === 'leaves' ? 'leaf' : 'open') : animate ? '' : earlier?.reveal,
       })
     })
     cancelAnimationFrame(frame)
