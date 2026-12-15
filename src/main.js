@@ -1,7 +1,7 @@
 import { featureNames } from './campaign.js'
 import { levelPlan, openTriple, terrainGuide } from './goals.js'
 import { boutique } from './boutique.js'
-import { gladePanel, paintGlade, playGlade } from './glade.js'
+import { fittingPanel, gladePanel, paintFitting, paintGlade, playGlade } from './glade.js'
 import './style.css'
 import {
   blooms,
@@ -15,6 +15,8 @@ import {
   chapter,
   chapterBouquets,
   canPlace,
+  alternateLook,
+  withLook,
   decorations,
   chapterFirst,
   chapterLast,
@@ -43,6 +45,7 @@ const pauses = new Set(['loading'])
 let sdk,
   save,
   persist,
+  isCurrent,
   dispose,
   draw,
   cells,
@@ -482,7 +485,7 @@ async function login() {
         const guest = save
         dispose()
         const account = storage(sdk)
-        ;({ state: save, persist, dispose } = account)
+        ;({ state: save, persist, isCurrent, dispose } = account)
         if (!account.existing && !sdk.progressUnavailable) {
           Object.assign(save, guest)
           persist(true)
@@ -749,52 +752,125 @@ function showGoals(preview = null, page = preview?.page) {
   }
   show('Цели уровня', html, handlers)
   // Если карточка заменила карту внутри открытого окна, старой кнопки уже нет.
+  focusDialogTitle()
+}
+
+const queuedGlade = 'Локальная копия недоступна. Запись на платформе пока не подтверждена.'
+const gladeLocked = () => !!(sdk.progressUnavailable || sdk.conflict || sdk.uncertain)
+
+function writeGlade(field, value) {
+  const previous = save[field]
+  if (value) save[field] = value
+  else delete save[field]
+  const status = persist(true)
+  if (!status) {
+    if (previous === undefined) delete save[field]
+    else save[field] = previous
+  }
+  return status
+}
+
+function focusDialogTitle() {
   const title = $('modal-title')
   title.tabIndex = -1
   title.focus({ preventScroll: true })
 }
 
-function glade(back, backLabel) {
+function fitting(back) {
+  let key = save.glade?.[0] ?? 'l'
+  let alt = alternateLook(save, key)
+  const paint = (message) => paintFitting(modal, save, key, alt, gladeLocked(), message)
+  const handlers = {
+    'look-0': () => {
+      alt = false
+      paint()
+    },
+    'look-1': () => {
+      alt = true
+      paint()
+    },
+    'cancel-fit': () => back(),
+    'save-look': () => {
+      const looks = withLook(save, key, alt)
+      if (gladeLocked() || looks === undefined) return paint()
+      if (!isCurrent())
+        return paint('Сохранение на устройстве изменилось или недоступно. Обновите игру перед сменой стиля.')
+      const status = writeGlade('gladeLooks', looks)
+      if (!status) return paint('Сохранить не удалось. На поляне остался прежний вид.')
+      back(
+        status === 'queued'
+          ? queuedGlade
+          : sdk.write
+            ? 'Стиль сохранён на устройстве. Площадка пока не подтвердила запись.'
+            : 'Стиль сохранён. Его можно поменять снова.'
+      )
+    },
+  }
+  for (const id of Object.keys(decorations))
+    handlers['fit-' + id] = () => {
+      if (key !== id) {
+        key = id
+        alt = alternateLook(save, key)
+      }
+      paint()
+    }
+  show(
+    'Примерка украшений',
+    fittingPanel(save, action('cancel-fit', 'Отмена', 'blue') + action('save-look', 'Сохранить')),
+    handlers,
+    false
+  )
+  paint()
+  modal.oncancel = (e) => {
+    e.preventDefault()
+    back()
+  }
+  focusDialogTitle()
+}
+
+function glade(back, backLabel, notice) {
   const leave = () => {
     back()
     modal.querySelector('[data-act="glade"]').focus()
   }
-  const locked = () => !!(sdk.progressUnavailable || sdk.conflict || sdk.uncertain)
-  const handlers = { back: leave }
+  const handlers = {
+    back: leave,
+    fitting: () =>
+      fitting((message) => {
+        glade(back, backLabel, message)
+        modal.querySelector('[data-act="fitting"]').focus()
+      }),
+  }
   for (const id of Object.keys(decorations)) {
     handlers['place-' + id] = () => {
       if (!save.glade?.includes(id)) {
-        if (locked() || !canPlace(save, id)) return paintGlade(modal, save, locked())
-        const previous = save.glade
-        save.glade = (previous ?? '') + id
-        const status = persist(true)
-        if (!status) {
-          if (previous === undefined) delete save.glade
-          else save.glade = previous
-          return paintGlade(modal, save, true)
-        }
+        if (gladeLocked() || !canPlace(save, id)) return paintGlade(modal, save, gladeLocked())
+        const status = writeGlade('glade', (save.glade ?? '') + id)
+        if (!status) return paintGlade(modal, save, true)
         paintGlade(modal, save, false)
-        if (status === 'queued')
-          modal.querySelector('.glade-note').textContent =
-            'Локальная копия недоступна. Запись на платформе пока не подтверждена.'
+        if (status === 'queued') modal.querySelector('.glade-note').textContent = queuedGlade
       }
       if (!reduced()) playGlade(modal, id)
     }
   }
   show(
     'Поляна кота',
-    '<div class="glade-content">' + gladePanel(save) + action('back', backLabel) + '</div>',
+    '<div class="glade-content">' +
+      gladePanel(save) +
+      '<div class="glade-footer">' +
+      action('fitting', 'Примерить стиль', 'blue') +
+      action('back', backLabel) +
+      '</div></div>',
     handlers,
     false
   )
-  paintGlade(modal, save, locked())
+  paintGlade(modal, save, gladeLocked())
+  if (notice) modal.querySelector('.glade-note').textContent = notice
   modal.oncancel = (e) => {
     e.preventDefault()
     leave()
   }
-  const title = $('modal-title')
-  title.tabIndex = -1
-  title.focus({ preventScroll: true })
+  focusDialogTitle()
 }
 
 const trailLabel = (level) => 'За букетом · уровень ' + level
@@ -1123,7 +1199,7 @@ async function external(fn) {
 async function boot() {
   paintIcons()
   ;[sdk] = await Promise.all([connect(pause), decoded, document.fonts.ready])
-  ;({ state: save, persist, dispose } = storage(sdk))
+  ;({ state: save, persist, isCurrent, dispose } = storage(sdk))
   draw = createBoard($('stage'), select, (mark, id) => {
     const messages = {
       vine: isExpansion(save.run.level)

@@ -39,6 +39,31 @@ function setup(t, write) {
   cleanup(store.dispose)
   return store
 }
+test('Сверка перед сменой стиля сравнивает только актуальный ключ своего профиля', (t) => {
+  const snapshot = { ...fresh(), stars: Array(30).fill(2), glade: 'l', coins: 188 }
+  const memory = new Map([['kotogarden_v1:one', JSON.stringify(snapshot)]])
+  const cleanup = environment(t, memory)
+  const open = (id) => {
+    const s = storage({ identity: id })
+    cleanup(s.dispose)
+    return s
+  }
+  const a = open('one')
+  assert.equal(a.isCurrent(), true)
+  memory.set('kotogarden_v1:one', JSON.stringify({ ...snapshot, coins: 200 }))
+  assert.equal(a.isCurrent(), false)
+  const b = open('one')
+  b.state.glade += 'f'
+  b.persist(true)
+  assert.equal(b.isCurrent(), true)
+  const c = open('two')
+  c.persist(true)
+  assert.equal(b.isCurrent(), true)
+  assert.equal(a.isCurrent(), false)
+  memory.set('kotogarden_v2:one:reread', '1')
+  assert.equal(b.isCurrent(), false)
+  assert.equal(c.isCurrent(), true)
+})
 const settle = () => new Promise((resolve) => setImmediate(resolve))
 test('transient cloud errors retry twice at most and never after disposal', async (t) => {
   let attempts = 0
@@ -194,6 +219,7 @@ test('Bridge для VK и ОК хранит 500 уровней с дневной
     ...fresh(),
     stars: Array(LEVELS).fill(3),
     glade: 'blf',
+    gladeLooks: 'lfb',
     flowers: Array.from({ length: LEVELS }, (_, i) => i + 1)
       .filter((n) => traits(n).bloom)
       .reverse(),
@@ -256,6 +282,7 @@ function unfinished() {
     stars: Array(500).fill(3),
     flowers: [496],
     glade: 'lf',
+    gladeLooks: 'f',
     daily: 20261214,
     updated: 500,
     run: start(500),
@@ -278,6 +305,8 @@ test('повторное чтение после неопределённого 
       { remote: { ...cloud, run: start(500) }, modernProgress: true },
       { remote: { ...cloud, flowers: [] }, modernProgress: true },
       { remote: { ...cloud, glade: 'lb' }, modernProgress: true },
+      { remote: { ...cloud, gladeLooks: undefined }, modernProgress: true },
+      { remote: { ...cloud, gladeLooks: 'lf' }, modernProgress: true },
       { remote: { ...cloud, updated: local.updated - 1 }, modernProgress: true },
       { remote: { ...cloud, daily: local.daily - 1 }, modernProgress: true },
     ]

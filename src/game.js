@@ -52,6 +52,21 @@ export function canPlace(save, id) {
     placed.length < chapterBouquets(save)
   )
 }
+
+// Другой стиль — только внешний вид уже установленного предмета, а не новый предмет или награда.
+const decorationIds = Object.keys(decorations)
+export const alternateLook = (save, id) => !!(save.glade?.includes(id) && save.gladeLooks?.includes(id))
+export function withLook(save, id, alt) {
+  if (
+    typeof id !== 'string' ||
+    !Object.hasOwn(decorations, id) ||
+    !save.glade?.includes(id) ||
+    typeof alt !== 'boolean' ||
+    alternateLook(save, id) === alt
+  )
+    return undefined
+  return decorationIds.filter((key) => (key === id ? alt : alternateLook(save, key))).join('')
+}
 export const season = (level) =>
   level > LEVELS
     ? level % 4
@@ -574,15 +589,27 @@ export function readSave(raw) {
       (s.savedCampaign && (!validRun(s.savedCampaign, unlocked) || s.savedCampaign.level > LEVELS))
     )
       return null
+    let profile = s
     // Устаревший или повреждённый декор не должен испортить всю партию.
     // Сохраняем только узнаваемые предметы в порядке их выбора.
     if (s.glade !== undefined) {
       let glade = ''
       if (typeof s.glade === 'string' && s.glade.length <= Object.keys(decorations).length)
         for (const id of s.glade) if (canPlace({ stars: s.stars, glade }, id)) glade += id
-      if (glade !== s.glade) return { ...s, glade }
+      if (glade !== s.glade) profile = { ...s, glade }
     }
-    return s
+    if (profile.gladeLooks !== undefined) {
+      const looks =
+        typeof profile.gladeLooks === 'string' && profile.gladeLooks.length <= decorationIds.length
+          ? decorationIds.filter((id) => alternateLook(profile, id)).join('')
+          : ''
+      if (looks !== profile.gladeLooks) {
+        profile = { ...profile }
+        if (looks) profile.gladeLooks = looks
+        else delete profile.gladeLooks
+      }
+    }
+    return profile
   } catch {
     return null
   }

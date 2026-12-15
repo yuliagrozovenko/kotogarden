@@ -1,5 +1,5 @@
 import { connectYandexStore } from './market.js'
-import { fresh, readSave } from './game.js'
+import { alternateLook, fresh, readSave } from './game.js'
 import { PRODUCT } from './product.js'
 export { PRODUCT }
 const legacyKey = 'kotogarden_v1'
@@ -270,7 +270,9 @@ function retainsProgress(remote, local) {
     remote.stars.length >= local.stars.length &&
     local.stars.every((stars, i) => remote.stars[i] >= stars) &&
     (local.flowers ?? []).every((n) => bouquets.has(n)) &&
-    [...(local.glade ?? '')].every((id) => remote.glade?.includes(id)) &&
+    [...(local.glade ?? '')].every(
+      (id) => remote.glade?.includes(id) && alternateLook(remote, id) === alternateLook(local, id)
+    ) &&
     remote.daily >= local.daily &&
     remote.coins >= local.coins &&
     Object.keys(local.boosters).every((name) => remote.boosters[name] >= local.boosters[name]) &&
@@ -289,6 +291,7 @@ export function storage(platform) {
     forceRemote = false,
     confirmed = null
   const flag = localKey + ':reread'
+  let lastLocal, lastLegacy
   platform.reread = () => {
     try {
       localStorage.setItem(flag, '1')
@@ -296,7 +299,7 @@ export function storage(platform) {
   }
   try {
     reread = !!localStorage.getItem(flag)
-    const current = localStorage.getItem(localKey)
+    const current = (lastLocal = localStorage.getItem(localKey))
     if (hasData(current)) {
       local = readSave(current)
       modernLocal = !!local
@@ -306,7 +309,7 @@ export function storage(platform) {
       reread ||
       ((!platform.modernProgress || platform.server) && !localStorage.getItem(legacyLocalKey + ':reread'))
     ) {
-      local = readSave(localStorage.getItem(legacyLocalKey))
+      local = readSave((lastLegacy = localStorage.getItem(legacyLocalKey)))
     }
     if (reread) {
       confirmed = readSave(platform.remote)
@@ -341,10 +344,9 @@ export function storage(platform) {
   let inFlight = Promise.resolve()
   const cache = () => {
     try {
-      localStorage.setItem(
-        localKey,
-        JSON.stringify(platform.server ? { ...state, serverRevision: platform.revision } : state)
-      )
+      const raw = JSON.stringify(platform.server ? { ...state, serverRevision: platform.revision } : state)
+      localStorage.setItem(localKey, raw)
+      lastLocal = raw
       return true
     } catch {
       return false
@@ -416,6 +418,24 @@ export function storage(platform) {
     // Постановка в очередь не подтверждает, что запись уже принята облаком.
     return cached ? 'cached' : 'queued'
   }
+  function isCurrent() {
+    // Не записываем новый стиль поверх более свежей партии в другой вкладке.
+    // Это проверка конкретной копии на устройстве, а не слияние или блокировка аккаунта.
+    try {
+      return (
+        !disposed &&
+        lastLocal !== undefined &&
+        localStorage.getItem(localKey) === lastLocal &&
+        !localStorage.getItem(flag) &&
+        (hasData(lastLocal) ||
+          lastLegacy === undefined ||
+          (localStorage.getItem(legacyLocalKey) === lastLegacy &&
+            !localStorage.getItem(legacyLocalKey + ':reread')))
+      )
+    } catch {
+      return false
+    }
+  }
   if (platform.withdraw) {
     platform.transfer = async () => {
       await inFlight.catch(() => {})
@@ -437,5 +457,5 @@ export function storage(platform) {
     window.removeEventListener('pagehide', flush)
     document.removeEventListener('visibilitychange', visibility)
   }
-  return { state, persist, dispose, existing: !!(local || platform.remote) }
+  return { state, persist, isCurrent, dispose, existing: !!(local || platform.remote) }
 }

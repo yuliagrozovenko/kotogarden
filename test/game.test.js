@@ -8,6 +8,8 @@ import {
   chapterLast,
   chapterBouquets,
   canPlace,
+  alternateLook,
+  withLook,
   gardens,
   bouquetTrail,
   traits,
@@ -85,6 +87,33 @@ test('Старое сохранение, любой порядок украше�
   assert.equal(readSave({ ...dense, stars: [0] }), null)
 })
 
+test('Смена стиля обратима только для установленного предмета и не затрагивает кампанию', () => {
+  const snapshot = { ...fresh(), stars: Array(30).fill(2), glade: 'bf', flowers: [5], sound: false }
+  assert.equal(alternateLook(snapshot, 'b'), false)
+  assert.equal(withLook(snapshot, 'l', true), undefined)
+  assert.equal(withLook(snapshot, 'b', false), undefined)
+  assert.equal(withLook(snapshot, 'b', 'false'), undefined)
+  assert.equal(withLook(snapshot, 'b', true), 'b')
+  const styled = { ...snapshot, gladeLooks: 'b' }
+  assert.deepEqual(readSave(JSON.stringify(styled)), styled)
+  assert.equal(alternateLook(styled, 'b'), true)
+  assert.equal(withLook(styled, 'b', true), undefined)
+  assert.equal(withLook(styled, 'b', false), '')
+  assert.equal(withLook(styled, 'f', true), 'fb')
+  assert.deepEqual(readSave(JSON.stringify(snapshot)), snapshot)
+})
+test('Повреждённые или неоткрытые внешние виды отбрасываются без потери прогресса и настроек', () => {
+  const profile = { ...fresh(), stars: Array(15).fill(1), glade: 'f', coins: 28, music: true, flowers: [7] }
+  for (const raw of ['l', ['f'], null, 2, { style: 'f' }, 'fxxx', 'lll'])
+    assert.deepEqual(readSave({ ...profile, gladeLooks: raw }), profile)
+  for (const raw of ['lff', 'bf?', 'ff'])
+    assert.deepEqual(readSave({ ...profile, gladeLooks: raw }), { ...profile, gladeLooks: 'f' })
+  assert.deepEqual(readSave({ ...profile, glade: 'lfl', gladeLooks: 'lf' }), {
+    ...profile,
+    glade: 'l',
+    gladeLooks: 'l',
+  })
+})
 test('Все уровни и 365 ежедневных задач решаются без бонусов', () => {
   const levels = Array.from({ length: LEVELS }, (_, i) => i + 1)
   for (let d = 1; d <= 365; d++) {

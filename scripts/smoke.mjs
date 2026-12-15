@@ -9,9 +9,17 @@ const browser = await launchBrowser()
 const errors = []
 async function open(
   mode,
-  { flat = false, viewport = { width: 1280, height: 720 }, seed = null, client = 'ok', insets = null } = {}
+  {
+    flat = false,
+    viewport = { width: 1280, height: 720 },
+    seed = null,
+    client = 'ok',
+    insets = null,
+    context,
+  } = {}
 ) {
-  const page = await browser.newPage({ viewport, hasTouch: true })
+  const page = context ? await context.newPage() : await browser.newPage({ viewport, hasTouch: true })
+  if (context) await page.setViewportSize(viewport)
   page.setDefaultTimeout(7500)
   page.on('pageerror', (e) => errors.push(mode + ' ' + e.message))
   page.on('console', (m) => {
@@ -401,14 +409,19 @@ async function checkGlade() {
 }
 
 async function checkGladeProfiles() {
-  const guest = { ...fresh(), stars: Array(15).fill(1), glade: 'b' }
-  const owner = { ...fresh(), stars: Array(30).fill(2), glade: 'f', sound: false, coins: 73 }
+  const guest = { ...fresh(), stars: Array(15).fill(1), glade: 'b', gladeLooks: 'b' }
+  const owner = { ...fresh(), stars: Array(30).fill(2), glade: 'f', gladeLooks: 'f', sound: false, coins: 73 }
   const p = await open('yandex-ads', { flat: true })
   await p.evaluate((s) => localStorage.setItem('kotogarden_v2:ya_guest', JSON.stringify(s)), guest)
   await p.reload()
   await p.click('#map')
   await p.click(act('glade'))
   assert.equal(await p.locator('.installed').getAttribute('data-act'), 'place-b')
+  assert.equal(await p.locator('.glade-b use').getAttribute('href'), '#sg-b-alt')
+  await p.click(act('fitting'))
+  await p.click(act('look-0'))
+  await p.click(act('cancel-fit'))
+  assert.equal(await p.locator('.glade-b use').getAttribute('href'), '#sg-b-alt')
   await p.click(act('back'))
   await p.click(act('close'))
   await p.evaluate((s) => {
@@ -421,10 +434,27 @@ async function checkGladeProfiles() {
   assert.equal(await p.locator('.installed').getAttribute('data-act'), 'place-f')
   await p.locator(act('place-l')).press('Space')
   await p.waitForFunction(() => window.saved?.glade === 'fl')
+  assert.equal(await p.locator('.glade-f use').getAttribute('href'), '#sg-f-alt')
+  assert.equal(await p.locator('.glade-l use').getAttribute('href'), '#sg-l')
+  await p.click(act('fitting'))
+  await p.click(act('fit-l'))
+  await p.click(act('look-1'))
+  await p.click(act('save-look'))
+  await p.waitForFunction(() => window.saved?.gladeLooks === 'lf')
+  assert.match(await p.textContent('.glade-note'), /сохранён на устройстве/)
   const updated = await p.evaluate(() => window.saved)
-  assert.deepEqual(updated, { ...owner, glade: 'fl', updated: updated.updated })
+  assert.deepEqual(updated, { ...owner, glade: 'fl', gladeLooks: 'lf', updated: updated.updated })
   assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.getItem('kotogarden_v2:ya_guest'))), guest)
   assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.getItem('kotogarden_v2:ya_123'))), updated)
+  await p.click(act('fitting'))
+  await p.click(act('look-0'))
+  const calls = await p.evaluate(() => window.calls.filter((c) => c === 'save').length)
+  const newer = { ...updated, coins: updated.coins + 40, updated: updated.updated + 1 }
+  await p.evaluate((s) => localStorage.setItem('kotogarden_v2:ya_123', JSON.stringify(s)), newer)
+  await p.click(act('save-look'))
+  assert.match(await p.textContent('.fitting-note'), /Обновите игру/)
+  assert.equal(await p.evaluate(() => window.calls.filter((c) => c === 'save').length), calls)
+  assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.getItem('kotogarden_v2:ya_123'))), newer)
   await p.close()
 
   for (const mode of ['offline', 'yandex-ads']) {
@@ -448,6 +478,17 @@ async function checkGladeProfiles() {
         },
       })
     })
+    await q.click(act('fitting'))
+    await q.click(act('look-0'))
+    await q.click(act('save-look'))
+    if (mode === 'offline') {
+      assert.match(await q.textContent('.fitting-note'), /Сохранить не удалось/)
+      await q.click(act('cancel-fit'))
+      assert.equal(await q.locator('.glade-f use').getAttribute('href'), '#sg-f-alt')
+    } else {
+      assert.match(await q.textContent('.glade-note'), /не подтверждена/)
+      assert.equal(await q.locator('.glade-f use').getAttribute('href'), '#sg-f')
+    }
     await q.click(act('place-b'))
     if (mode === 'offline') {
       assert.match(await q.textContent('.glade-note'), /Сохранение недоступно/)
@@ -462,6 +503,176 @@ async function checkGladeProfiles() {
     assert.deepEqual(await q.evaluate(() => JSON.parse(localStorage.getItem('kotogarden_v1:browser'))), owner)
     await q.close()
   }
+}
+
+async function checkFitting() {
+  const snapshot = (page) => page.evaluate(() => JSON.stringify(localStorage))
+  const modern = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('kotogarden_v2:browser')))
+  const appearance = (p, id) => p.locator('.glade-scene .glade-' + id + ' use').getAttribute('href')
+  const p = await open('web', { seed: fresh(), flat: true, viewport: { width: 320, height: 568 } })
+  await p.emulateMedia({ reducedMotion: 'reduce' })
+  const before = await snapshot(p)
+  await p.tap('#map')
+  await p.tap(act('glade'))
+  await p.locator(act('fitting')).press('Enter')
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'modal-title')
+  for (const id of ['l', 'f', 'b']) {
+    await p.locator(act('fit-' + id)).press('Space')
+    assert.equal(await appearance(p, id), '#sg-' + id)
+    if (id === 'b') {
+      await p.keyboard.press('Tab')
+      assert.equal(await p.evaluate(() => document.activeElement.dataset.act), 'look-0')
+    }
+    await p.tap(act('look-1'))
+    assert.equal(await appearance(p, id), '#sg-' + id + '-alt')
+    assert.equal(await p.getAttribute(act('look-1'), 'aria-pressed'), 'true')
+    assert.equal(await p.locator(act('save-look')).isDisabled(), true)
+    assert.equal(
+      await p.locator('.fitting .glade-scene').evaluate((e) => e.getAnimations({ subtree: true }).length),
+      0
+    )
+    assert.equal(await snapshot(p), before)
+  }
+  await p.keyboard.press('Escape')
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.act), 'fitting')
+  assert.equal(await p.locator('.glade-options .installed').count(), 0)
+  assert.equal(await p.locator('.glade-scene .glade-b[hidden]').count(), 1)
+  assert.equal(await snapshot(p), before)
+  await p.close()
+
+  const seed = {
+    ...fresh(),
+    stars: Array(45).fill(2),
+    glade: 'bfl',
+    theme: 1,
+    flowers: [5],
+    sound: false,
+    music: true,
+    hideEffect: true,
+    coins: 193,
+  }
+  const d = await open('web', { seed })
+  await d.click('#map')
+  await d.click(act('daily'))
+  const day = await modern(d)
+  await d.click('#map')
+  await d.click(act('glade'))
+  await d.click(act('fitting'))
+  assert.match(await d.textContent('.fitting-note'), /сохранённый вид/)
+  for (const [id, expected] of [
+    ['b', 'b'],
+    ['f', 'fb'],
+    ['l', 'lfb'],
+  ]) {
+    await d.click(act('fit-' + id))
+    const old = await snapshot(d)
+    await d.locator(act('look-1')).press('Enter')
+    assert.equal(await appearance(d, id), '#sg-' + id + '-alt')
+    assert.match(await d.textContent('.fitting-note'), /не сохранён/)
+    assert.equal(await snapshot(d), old)
+    await d.locator(act('save-look')).press('Space')
+    const after = await modern(d)
+    assert.deepEqual(after, { ...day, gladeLooks: expected, updated: after.updated })
+    assert.equal(await appearance(d, id), '#sg-' + id + '-alt')
+    assert.match(await d.textContent('.glade-note'), /Стиль сохранён/)
+    await d.locator(act('fitting')).press('Enter')
+  }
+  await d.click(act('fit-l'))
+  assert.equal(await d.locator('[data-act=look-1] .look-saved:visible').count(), 1)
+  await d.click(act('look-0'))
+  const styled = await modern(d)
+  await d.click(act('cancel-fit'))
+  assert.equal(await appearance(d, 'l'), '#sg-l-alt')
+  assert.deepEqual(await modern(d), styled)
+  await d.reload()
+  await d.click('#map')
+  await d.click(act('glade'))
+  for (const id of ['l', 'f', 'b']) assert.equal(await appearance(d, id), '#sg-' + id + '-alt')
+
+  await d.click(act('fitting'))
+  await d.click(act('fit-b'))
+  const points = [
+    [320, 568, 32],
+    [410, 896, 44],
+    [428, 926, 48],
+    [500, 320, 44],
+    [568, 320, 0],
+    [1280, 720, 0],
+  ]
+  for (const [width, height, inset] of points) {
+    await d.setViewportSize({ width, height })
+    await d.evaluate((n) => {
+      for (const side of ['left', 'right'])
+        document.documentElement.style.setProperty('--inset-' + side, n + 'px')
+    }, inset)
+    const dimensions = await d.locator('.fitting').evaluate((el) => {
+      const dialog = el.closest('dialog')
+      return {
+        crop: dialog.scrollWidth - dialog.clientWidth,
+        controls: [...el.querySelectorAll('button')].map((button) => button.scrollWidth - button.clientWidth),
+      }
+    })
+    assert.equal(dimensions.crop, 0, JSON.stringify({ width, height, inset, dimensions }))
+    assert.ok(
+      dimensions.controls.every((px) => px <= 0),
+      JSON.stringify({ width, height, inset, dimensions })
+    )
+    if (width === 320 || width === 1280)
+      await d.screenshot({ path: 'release/screens/fitting-' + width + '.png' })
+  }
+  for (const id of ['b', 'f', 'l']) {
+    await d.click(act('fit-' + id))
+    await d.click(act('look-0'))
+    await d.click(act('save-look'))
+    assert.equal(await appearance(d, id), '#sg-' + id)
+    await d.click(act('fitting'))
+  }
+  assert.equal((await modern(d)).gladeLooks, undefined)
+  await d.keyboard.press('Escape')
+  await d.click(act('back'))
+  await d.click(act('daily'))
+  const returned = await modern(d)
+  assert.deepEqual(returned, { ...seed, savedCampaign: null, updated: returned.updated })
+  await d.close()
+}
+
+async function checkStaleFitting() {
+  const seed = { ...fresh(), stars: Array(30).fill(2), glade: 'l', coins: 173 }
+  const read = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('kotogarden_v2:browser')))
+  const context = await browser.newContext({ hasTouch: true })
+  const a = await open('web', { seed, context, flat: true })
+  const b = await open('web', { context, flat: true })
+  await a.bringToFront()
+  await a.click('#map')
+  await a.click(act('glade'))
+  await a.click(act('fitting'))
+  await a.click(act('look-1'))
+  await b.bringToFront()
+  await b
+    .locator(tiles + '[aria-disabled=false]:visible')
+    .first()
+    .click()
+  await b.click('#map')
+  await b.click(act('glade'))
+  await b.click(act('place-f'))
+  const freshSave = await read(b)
+  assert.equal(freshSave.glade, 'lf')
+  assert.equal(freshSave.run.tray.length, 1)
+  await a.bringToFront()
+  await a.click(act('save-look'))
+  assert.match(await a.textContent('.fitting-note'), /Обновите игру/)
+  assert.deepEqual(await read(a), freshSave)
+  await a.keyboard.press('Escape')
+  assert.equal(await a.locator('.glade-scene .glade-l use').getAttribute('href'), '#sg-l')
+  await a.reload()
+  await a.click('#map')
+  await a.click(act('glade'))
+  await a.click(act('fitting'))
+  await a.click(act('look-1'))
+  await a.click(act('save-look'))
+  const refreshed = await read(a)
+  assert.deepEqual(refreshed, { ...freshSave, gladeLooks: 'l', updated: refreshed.updated })
+  await context.close()
 }
 
 async function checkBouquetTrail() {
@@ -662,6 +873,10 @@ try {
   console.log('Level goals: preview, safe hint, keyboard, touch and compact reduced motion OK')
   await checkGlade()
   await checkGladeProfiles()
+  await checkFitting()
+  await checkStaleFitting()
+  console.log('Fitting: stale tab cannot overwrite another tab progress or placed object')
+  console.log('Fitting: preview without ownership, six looks, keyboard, cancel, save/reload and daily OK')
   console.log('Glade: chapter reward, three choices, motion, daily, reload, guest/login and storage error OK')
   await checkBouquetTrail()
   await checkNewTerrain(181, 'soil')
