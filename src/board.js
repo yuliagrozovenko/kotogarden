@@ -253,6 +253,21 @@ export function createBoard(stage, onPick, onBlocked) {
   let cells = [],
     buttons = [],
     assists = new Map()
+  // Отмена и смена раскладки не оставляют прежнюю подсветку на закрытой плитке.
+  // Храним саму анимацию, чтобы не зависеть от её выдачи в getAnimations().
+  const reveals = new Map()
+  function cancelReveal(button) {
+    const animation = reveals.get(button)
+    if (!animation) return
+    reveals.delete(button)
+    animation.cancel()
+  }
+  function cancelReveals() {
+    for (const button of reveals.keys()) cancelReveal(button)
+  }
+  motionPreference.addEventListener('change', () => {
+    if (reduced()) cancelReveals()
+  })
   function render(now = performance.now()) {
     let next = false
     const still = reduced()
@@ -285,6 +300,7 @@ export function createBoard(stage, onPick, onBlocked) {
     clueTimer = setTimeout(clearClues, 1750)
   }
   function buildTargets() {
+    cancelReveals()
     targets.replaceChildren()
     buttons = cells.map((c, id) => {
       const btn = document.createElement('button')
@@ -353,9 +369,10 @@ export function createBoard(stage, onPick, onBlocked) {
       const f = run.board[id],
         btn = buttons[id]
       btn.hidden = f < 0
-      if (f < 0) return
       const obstruction = obstructions[id]
       const open = !obstruction
+      if (!open) cancelReveal(btn)
+      if (f < 0) return
       const mark =
         obstruction === 'covered'
           ? leaves
@@ -377,7 +394,8 @@ export function createBoard(stage, onPick, onBlocked) {
                 ? '<i>' + icon(mark) + '</i>'
                 : ''
         if (earlier && !earlier.open && open && !animate && !reduced()) {
-          btn.animate(
+          cancelReveal(btn)
+          const animation = btn.animate(
             [
               {
                 background:
@@ -392,6 +410,12 @@ export function createBoard(stage, onPick, onBlocked) {
             ],
             { duration: 280 }
           )
+          reveals.set(btn, animation)
+          const remove = () => {
+            if (reveals.get(btn) === animation) reveals.delete(btn)
+          }
+          animation.addEventListener('finish', remove, { once: true })
+          animation.addEventListener('cancel', remove, { once: true })
         }
       }
       const prefix = {

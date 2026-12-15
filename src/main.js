@@ -76,7 +76,7 @@ function pause(source, value) {
 motionPreference.addEventListener('change', () => {
   if (!reduced()) return
   // CSS снимает свои эффекты по media query, но не Web Animations API.
-  for (const id of ['stage', 'score', 'effects'])
+  for (const id of ['score', 'effects'])
     for (const animation of $(id).getAnimations({ subtree: true })) animation.cancel()
   $('effects').replaceChildren()
 })

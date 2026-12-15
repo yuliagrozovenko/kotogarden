@@ -332,12 +332,12 @@ async function checkNewTerrain(level, kind) {
   assert.equal(await previous.evaluate((animation) => animation?.playState), 'paused')
   await p.tap('#undo')
   assert.equal(await tile.getAttribute('aria-disabled'), 'true')
-  await p.emulateMedia({ reducedMotion: 'reduce' })
-  await p.waitForFunction(
-    (animation) => matchMedia('(prefers-reduced-motion: reduce)').matches && animation.playState === 'idle',
-    previous
-  )
+  assert.equal(await previous.evaluate((animation) => animation.playState), 'idle', 'undo interrupts reveal')
   await previous.dispose()
+  await p.emulateMedia({ reducedMotion: 'reduce' })
+  await p.waitForFunction(() => matchMedia('(prefers-reduced-motion: reduce)').matches, undefined, {
+    polling: 50,
+  })
   await tap()
   await inspectReveal(false)
   await key.tap()
