@@ -462,3 +462,41 @@ test('Яндекс не открывает покупку на несверён�
   assert.equal(p.golden, true)
   second.dispose()
 })
+
+test('при старте Яндекса язык устанавливается даже без данных профиля и неизвестной локали', async () => {
+  for (const paid of [false, true]) {
+    for (const code of [undefined, 'ru', 'en', 'fr']) {
+      const calls = []
+      const document = { documentElement: { lang: 'und' } }
+      const session = await yandex(
+        {
+          document,
+          YaGames: {
+            init: async () => ({
+              environment:
+                code === undefined
+                  ? undefined
+                  : {
+                      i18n: {
+                        get lang() {
+                          calls.push('lang')
+                          return code
+                        },
+                      },
+                    },
+              getPlayer: async () => {
+                calls.push('profile:' + document.documentElement.lang)
+                throw Error('No profile')
+              },
+              features: { LoadingAPI: { ready: () => calls.push('ready') } },
+            }),
+          },
+        },
+        paid,
+        () => {}
+      )
+      session.ready()
+      assert.deepEqual(calls, [...(code === undefined ? [] : ['lang']), 'profile:ru', 'ready'])
+    }
+  }
+})

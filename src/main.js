@@ -36,7 +36,8 @@ import {
 } from './game.js'
 import { icon, paintIcons } from './icons.js'
 import { createBoard, decoded, fruitIcon, motionPreference, reduced } from './board.js'
-import { audioState, play, unlock } from './audio.js'
+import { gardenRecord } from './record.js'
+import { audioState, play, unlock, playRecord, stopRecord } from './audio.js'
 import { connect, storage } from './platform.js'
 
 const $ = (id) => document.getElementById(id)
@@ -308,29 +309,54 @@ function update(animate = false) {
   const r = save.run
   const needed = r.board.length / 3,
     found = needed - remaining(r)
-  $('coins').textContent = save.coins
-  $('coins').style.setProperty('--digits', String(save.coins).length)
-  $('level').textContent = daily() ? 'Задание дня' : 'Уровень ' + r.level
-  $('game').dataset.terrain = traits(r.level).feature || ''
-  $('score').textContent = found + ' / ' + needed
-  $('progress').style.width = (100 * found) / needed + '%'
-  $('sound').innerHTML = icon(save.sound ? 'sound' : 'muted')
-  $('sound').setAttribute('aria-pressed', String(save.sound))
+  if ($('coins').textContent !== String(save.coins)) {
+    $('coins').textContent = save.coins
+    $('coins').style.setProperty('--digits', String(save.coins).length)
+  }
+  const level = daily() ? 'Задание дня' : 'Уровень ' + r.level
+  if ($('level').textContent !== level) $('level').textContent = level
+  const terrain = traits(r.level).feature || ''
+  if ($('game').dataset.terrain !== terrain) $('game').dataset.terrain = terrain
+  const score = found + ' / ' + needed
+  if ($('score').textContent !== score) {
+    $('score').textContent = score
+    $('progress').style.width = (100 * found) / needed + '%'
+  }
+  if ($('sound').getAttribute('aria-pressed') !== String(save.sound)) {
+    $('sound').innerHTML = icon(save.sound ? 'sound' : 'muted')
+    $('sound').setAttribute('aria-pressed', String(save.sound))
+  }
   document.body.classList.toggle('fireflies', !!sdk.effect && !save.hideEffect)
   climate(r.level)
   hint(r, found)
-  $('tray').className = sdk.golden ? 'gold' : ''
-  $('tray').innerHTML = Array.from({ length: capacity() }, (_, i) => {
-    const f = r.tray[i]
-    return f === undefined
-      ? '<div class="slot"></div>'
-      : '<div class="slot filled" aria-label="' + fruitNames[f] + '">' + fruitIcon(f) + '</div>'
-  }).join('')
+  // У лотка меняются отдельные ячейки. Не пересоздаём соседние плоды при каждом нажатии.
+  const tray = $('tray')
+  if (tray.childElementCount !== capacity()) {
+    tray.className = sdk.golden ? 'gold' : ''
+    tray.innerHTML = '<div class="slot"></div>'.repeat(capacity())
+  }
+  for (let i = 0; i < tray.childElementCount; i++) {
+    const slot = tray.children[i]
+    const fruit = r.tray[i]
+    const name = fruitNames[fruit] ?? null
+    if (slot.getAttribute('aria-label') === name) continue
+    if (name === null) {
+      slot.className = 'slot'
+      slot.removeAttribute('aria-label')
+      slot.replaceChildren()
+    } else {
+      slot.className = 'slot filled'
+      slot.setAttribute('aria-label', name)
+      slot.innerHTML = fruitIcon(fruit)
+    }
+  }
   for (const k of Object.keys(costs)) {
     const v = save.boosters[k]
+    const label = toolNames[k] + ' · ' + v
+    if ($(k).getAttribute('aria-label') === label) continue
     $(k).querySelector('span').dataset.count = v || '+'
     $(k).title = toolHints[k]
-    $(k).setAttribute('aria-label', toolNames[k] + ' · ' + v)
+    $(k).setAttribute('aria-label', label)
   }
   draw(r, cells, animate)
   sync()
@@ -438,8 +464,8 @@ function show(title, html, handlers, closable = true) {
     const act = button.dataset.act
     const handler = act === 'close' ? hide : handlers[act]
     if (handler) {
-      play()
-      handler(button)
+      if (act !== 'listen') play()
+      handler(button, e)
     }
   }
   modal.oncancel = (e) => {
@@ -565,7 +591,7 @@ function audioOptions() {
     '</b></button>'
   return (
     '<fieldset class="audio-options"><legend>Звук сада</legend><div>' +
-    button('music', 'Музыка', save.music) +
+    button('music', 'Музыка игры', save.music) +
     button('effects', 'Эффекты', save.effects !== false) +
     '</div>' +
     (save.sound ? '' : '<small>Общий звук выключен.</small>') +
@@ -873,6 +899,108 @@ function glade(back, backLabel, notice) {
   focusDialogTitle()
 }
 
+// Альбом — вложенная страница того же dialog, не отдельное окно.
+// После нескольких отмен браузер может прислать неотменяемый cancel.
+// Внутри альбома Escape выполняет именно кнопку возврата. На карте и
+// в остальных окнах оставляем обычное закрытие диалога браузером.
+modal.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented || modal.inert) return
+  const back = modal.querySelector('[data-act="back-records"]')
+  if (!back) return
+  e.preventDefault()
+  if (!e.repeat) back.click()
+})
+
+function records(origin, page, focus, solo = false) {
+  stopRecord()
+  const card = gardenRecord(save, page)
+  const count = gardens.length
+  const duet = card.duet && !solo
+  const target = card.unlocked - 1
+  const back = (n) => {
+    stopRecord()
+    map(n)
+    modal.querySelector('[data-act="records"]').focus()
+  }
+  const open = (delta, id) => records(origin, (page + delta + count) % count, id)
+  let running = false
+  const playback = (active, failed = false) => {
+    running = active
+    const listen = modal.querySelector('[data-act="listen"]')
+    listen.textContent = active ? 'Остановить' : 'Слушать'
+    modal.querySelector('.record-view').classList.toggle('spinning', active)
+    modal.querySelector('.record-state').textContent = failed
+      ? 'Звук недоступен. Попробуйте ещё раз.'
+      : active
+        ? duet
+          ? 'Играет дуэт'
+          : 'Играет соло'
+        : 'Только по кнопке · Фон без изменений'
+  }
+  const handlers = {
+    'back-records': () => back(origin),
+    'record-map': () => back(page),
+    'record-latest': () => records(origin, target, 'listen'),
+    'record-prev': () => open(-1, 'record-prev'),
+    'record-next': () => open(1, 'record-next'),
+    'record-side': () => records(origin, page, 'record-side', !solo),
+    listen: (_, e) => {
+      if (!e.isTrusted || !card.available || !save.sound) return
+      if (running) return stopRecord()
+      playback(true)
+      playRecord(page, duet, (failed) => playback(false, failed))
+    },
+  }
+  const status = !card.available
+    ? 'Пройдите уровень ' + card.previousGoal + ', чтобы открыть пластинку.'
+    : card.duet
+      ? 'Все букеты собраны. Открыт дуэт!'
+      : 'Для дуэта завершите главу со всеми букетами: ' + card.picked + ' из ' + card.total + '.'
+  const guide = !card.available
+    ? 'Пластинка пока закрыта'
+    : !save.sound
+      ? 'Включите звук на игровом поле'
+      : 'Только по кнопке · Фон без изменений'
+  show(
+    'Пластинки сада',
+    `<section class="record-panel">
+      <div class="record-view" aria-hidden="true" data-grove="${season(chapterFirst(page))}">
+        <div class="record-disc"><i>${card.available ? fruitIcon(stickers[page]) : icon('lock')}</i></div>
+        <div class="record-arm"></div>
+        <div class="record-notes"><span>♪</span><span>♫</span><span>♪</span></div>
+      </div>
+      <div class="record-info" aria-live="polite" aria-atomic="true">
+        <span>№ ${page + 1} · Открыто ${card.unlocked} из ${count}</span>
+        <h2>${card.name}</h2>
+        <p class="small">${status}</p>
+      </div>
+      <div class="record-controls">
+        <button class="round" data-act="record-prev" aria-label="Предыдущая пластинка">‹</button>
+        <button class="action green" data-act="listen" ${!card.available || !save.sound ? 'disabled' : ''}>Слушать</button>
+        <button class="round" data-act="record-next" aria-label="Следующая пластинка">›</button>
+      </div>
+      <p class="record-state small" role="status">${guide}</p>
+      ${card.duet ? action('record-side', duet ? 'Версия: дуэт · Выбрать соло' : 'Версия: соло · Выбрать дуэт', 'violet') : ''}
+      ${!card.available ? action('record-latest', 'К открытой пластинке № ' + card.unlocked, 'blue') : page !== origin || card.next ? action('record-map', card.next ? 'К букетам главы ' + (page + 1) : 'К главе ' + (page + 1), 'blue') : ''}
+      ${action('back-records', 'Назад к карте', 'blue')}
+    </section>`,
+    handlers,
+    false
+  )
+  modal.oncancel = (e) => {
+    if (!e.cancelable) {
+      stopRecord()
+      modal.addEventListener('close', sync, { once: true })
+      return
+    }
+    e.preventDefault()
+    back(origin)
+  }
+  const button = focus && modal.querySelector('[data-act="' + focus + '"]:enabled')
+  if (button) button.focus()
+  else focusDialogTitle()
+}
+
 const trailLabel = (level) => 'За букетом · уровень ' + level
 const chapterGroups = [0, 12, 23, gardens.length]
 const bouquetCount = Array.from({ length: LEVELS }, (_, i) => traits(i + 1).bloom).filter(Boolean).length
@@ -893,6 +1021,7 @@ function map(page = chapter(daily() ? save.savedCampaign?.level || 1 : save.run.
     prev: () => map((page + gardens.length - 1) % gardens.length),
     next: () => map((page + 1) % gardens.length),
     glade: () => glade(() => map(page), 'Назад к карте'),
+    records: () => records(page, page),
     daily: () => (daily() ? go(save.savedCampaign?.level || unlocked) : go(today())),
   }
   if (trail.next) handlers.trail = () => visit(trail.next)
@@ -1005,7 +1134,7 @@ function map(page = chapter(daily() ? save.savedCampaign?.level || 1 : save.run.
       ' ' +
       icon('star') +
       save.stars.reduce((sum, n) => sum + n, 0) +
-      '</div>' +
+      '<button class="glade-launch record-launch" data-act="records"><span aria-hidden="true">♫</span> Пластинки</button></div>' +
       groups +
       '<div class="album">' +
       album +

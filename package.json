@@ -1,6 +1,6 @@
 {
   "name": "kotogarden",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Котосад — головоломка на Three.js",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 3000",

@@ -302,3 +302,108 @@ test('отложенный resume не воспроизводит старую �
   assert.deepEqual(called, [500])
   assert.deepEqual(notesOf(x.context.oscillators), atStart(composeGardenScore(500)))
 })
+
+test('пластинка не зацикливается и не вытесняет партию уровня, пауза и выключение гасят ноты', () => {
+  let scores = 0
+  const x = setup((level) => {
+    scores++
+    return composeGardenScore(level)
+  })
+  const prefs = { sound: true, music: true, effects: false }
+  const ended = []
+  const listen = () => x.playRecord(0, true, (error) => ended.push(error))
+  x.state(prefs, false, true)
+  listen()
+  assert.equal(x.opened(), 0)
+  x.unlock()
+  x.tick(3)
+  x.state(prefs, false, false)
+  listen()
+  assert.equal(x.timers.size, 1)
+  for (let t = 3.02; t <= 16; t += 0.05) x.tick(t)
+  assert.equal(x.timers.size, 0)
+  assert.deepEqual(ended, [false])
+  assert.equal(
+    x.context.oscillators.every((o) => o.done),
+    true
+  )
+  x.state(prefs, false, true)
+  assert.equal(scores, 1)
+  x.state({ ...prefs, music: false }, false, false)
+  listen()
+  assert.equal(x.timers.size, 1)
+  x.state(prefs, true, false)
+  x.state(prefs, false, false)
+  assert.equal(x.timers.size, 0)
+  listen()
+  x.state({ ...prefs, sound: false }, false, false)
+  listen()
+  assert.deepEqual(ended, [false, false, false])
+  assert.equal(x.timers.size, 0)
+  assert.equal(x.opened(), 1)
+})
+
+test('при недоступном Web Audio запись завершается со статусом ошибки', () => {
+  const a = createAudio(() => {
+    throw Error('No audio')
+  })
+  a.state({ sound: true }, false, false)
+  const ended = []
+  a.playRecord(3, false, (failed) => ended.push(failed))
+  assert.deepEqual(ended, [true])
+})
+
+test('первая раздача после смены поля: задержка главного потока 620 мс не вырезает затакт', () => {
+  const x = setup()
+  const prefs = { sound: true, music: true, effects: false }
+  x.state(prefs, false, false, 2)
+  x.unlock()
+  const daily = 20261215
+  const piece = composeGardenScore(daily)
+  x.state(prefs, false, false, daily)
+  x.state(prefs, false, true, daily)
+  // Смена сезона и раздача могут задержать первые вызовы setInterval.
+  const queued = x.context.oscillators.slice()
+  const beginning = queued[0].starts
+  const expected = piece.events.filter(([at]) => beginning + at < 0.62)
+  assert.ok(expected.length >= 3)
+  assert.deepEqual(
+    notesOf(queued.filter((osc) => osc.starts < 0.62)),
+    expected.map(([, midi]) => Math.round(440 * 2 ** ((midi - 69) / 12)))
+  )
+  for (const [index, [at]] of expected.entries())
+    assert.ok(Math.abs(queued[index].starts - beginning - at) < 1e-7)
+  x.tick(0.62)
+  assert.equal(x.context.oscillators.filter((o) => o.starts < 0.62).length, expected.length)
+  assert.ok(queued.some((o) => o.starts > 0.62))
+  x.state(prefs, true, false, daily)
+  assert.ok(queued.every((o) => o.ends <= 0.671))
+  assert.equal(x.timers.size, 0)
+})
+
+test('быстрые переходы не занимают слоты отменёнными нотами, остаётся место для тройки и заказа', () => {
+  const prefs = { sound: true, music: true, effects: true }
+  const x = setup()
+  x.state(prefs, false, false, 2)
+  x.unlock()
+  // Синхронно, без onended между переходами. Считаем только неотменённые события.
+  const pending = () => x.context.oscillators.filter((o) => o.ends > o.starts)
+  for (let level = 1; level <= 500; level++) {
+    x.state(prefs, false, true, level)
+    const expected = composeGardenScore(level).events.filter(([at]) => at < 1.15)
+    assert.deepEqual(
+      notesOf(pending()),
+      expected.map(([, midi]) => Math.round(440 * 2 ** ((midi - 69) / 12)))
+    )
+    assert.ok(pending().length <= MAX_VOICES - 9)
+  }
+  x.state(prefs, false, true, 16)
+  const before = pending().length
+  x.play('tile')
+  x.play('match')
+  x.play('order')
+  assert.equal(pending().length, before + 9)
+  assert.equal(pending().length, MAX_VOICES)
+  x.play('ui')
+  assert.equal(pending().length, MAX_VOICES)
+})

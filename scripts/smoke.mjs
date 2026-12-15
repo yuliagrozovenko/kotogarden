@@ -64,8 +64,9 @@ async function open(
       return route.fulfill({
         contentType: 'text/javascript',
         body: `
-      window.calls=[]; window.events={}
+      window.calls=[]; window.events={}; document.documentElement.lang='und'
       window.YaGames={init:async()=>({
+        environment:{i18n:{get lang(){calls.push('lang');return '${mode === 'yandex' ? 'ru' : 'en'}'}}},
         on:(k,fn)=>window.events[k]=fn,
         features:{LoadingAPI:{ready:()=>calls.push('ready')},GameplayAPI:{start:()=>calls.push('start'),stop:()=>calls.push('stop')}},
         auth:{openAuthDialog:async()=>{if(window.cancelLogin)throw new Error('Cancel');localStorage.auth='true'}},
@@ -912,6 +913,8 @@ try {
     if (mode !== 'vk') {
       const calls = await p.evaluate(() => window.calls)
       assert.ok(calls.includes('ready') && calls.includes('start'))
+      assert.equal(calls[0], 'lang')
+      assert.equal(await p.getAttribute('html', 'lang'), 'ru')
       assert.equal(calls.includes('payments'), mode === 'yandex')
       await p.evaluate(() => window.events.game_api_pause())
       assert.ok(await p.locator('#game').evaluate((el) => el.inert))

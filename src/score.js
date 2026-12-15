@@ -1,4 +1,4 @@
-import { chapter, LEVELS } from './game.js'
+import { chapter, LEVELS, stickers } from './game.js'
 
 const major = [0, 2, 4, 5, 7, 9, 11]
 const dorian = [0, 2, 3, 5, 7, 9, 10]
@@ -325,4 +325,68 @@ export function composeGardenScore(level) {
   }
   events.sort((a, b) => a[0] - b[0])
   return { family, step, bar, duration, key, meter, chords, events, starts }
+}
+
+// Сторона А: двенадцать прозвучавших в саду «вопросов», по одному на плод.
+// Сторона Б добавляет ответ флейты между щипками. В отличие от музыки уровня
+// пьеса разрешается в тонику и затихает, не перезапускаясь.
+const calls = [
+  [4, 2, 4, 5, 7],
+  [0, 1, 2, 4, 2],
+  [2, 4, 3, 2, 1],
+  [7, 4, 5, 4, 2],
+  [0, 2, 4, 7, 6],
+  [2, 1, 0, 2, 4],
+  [4, 5, 7, 6, 5],
+  [2, 3, 2, 1, 0],
+  [0, 4, 2, 3, 4],
+  [7, 5, 4, 2, 3],
+  [4, 3, 1, 2, 4],
+  [2, 0, 2, 4, 5],
+]
+
+export function composeRecord(page, duet) {
+  const { meter, key, scale, eighth, melody } = palettes[familyByChapter[page]]
+  const call = calls[stickers[page]]
+  const events = []
+  const bar = meter * eighth
+  const chords = [0, page % 2 ? 5 : 3, 4, 0]
+  chords.forEach((root, i) => {
+    const pluck = (time, degree, length, loudness, wave, part) => {
+      const note = key + pitch(scale, degree, root === 4)
+      events.push([bar * i + time * eighth, note, length * eighth, loudness, wave, part])
+    }
+    pluck(0, root - 7, meter * 0.84, 0.14, 'sine', 'bass')
+    pluck(1, root + 4, 1.8, 0.052, 'triangle', 'harp')
+    if (i === 3) {
+      pluck(0, 7, meter * 0.72, 0.13, melody, 'lead')
+      pluck(2, 2, meter * 0.54, 0.07, 'sine', 'harp')
+    } else {
+      const rhythm = rhythms[meter][(page + i * 3) % 8]
+      rhythm.forEach((time, j) => {
+        const degree = i === 0 ? call[j] : i === 1 ? call[4 - j] + 1 : [4, 5, 6, 8, 6][j]
+        const length = (rhythm[j + 1] ?? meter) - time
+        pluck(
+          time,
+          j === 0 ? chordTone(root, degree) : degree,
+          length * 0.9,
+          j === 0 ? 0.14 : 0.108,
+          melody,
+          'lead'
+        )
+      })
+    }
+    if (duet) {
+      const echo = [
+        [9, 11],
+        [10, 9],
+        [8, 6],
+        [4, 7],
+      ][i]
+      pluck(0.5, echo[0], 1.65, 0.061, 'sine', 'echo')
+      pluck(meter / 2 + 0.5, echo[1], meter / 2 - 0.75, 0.072, 'sine', 'echo')
+    }
+  })
+  events.sort((a, b) => a[0] - b[0])
+  return { duration: bar * 4, events }
 }

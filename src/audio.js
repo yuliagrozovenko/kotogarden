@@ -1,4 +1,4 @@
-import { composeGardenScore } from './score.js'
+import { composeGardenScore, composeRecord } from './score.js'
 
 // Ритм и ноты написаны для сада: мягкие удары дерева, тёплые колокольчики,
 // короткие переливы. Формат ноты: задержка, MIDI, длительность, громкость, тембр.
@@ -127,12 +127,13 @@ export function createAudio(
   stop = clearInterval,
   compose = composeGardenScore
 ) {
-  let engine, buses, master, timer, score
+  let engine, buses, master, timer, score, preview
   let cursor = 0
   let barOnHold = 0
   let epoch = 0
   let cycle = 0
   let launchAt = 0
+  let newDeal = false
   const prefs = { sound: false, effects: true, music: false, paused: true, onBoard: false, level: 1 }
   const voices = new Set()
   const forget = (v) => voices.delete(v)
@@ -161,8 +162,12 @@ export function createAudio(
     const now = engine.currentTime
     for (const v of voices) {
       if (v.bus !== bus || v.end <= now) continue
-      if (v.at > now) v.end = now
-      else {
+      if (v.at > now) {
+        // Отменённый до запуска голос не звучит. Не ждём асинхронного
+        // onended, иначе при быстрой смене все слоты ещё заняты старой темой.
+        v.end = now
+        forget(v)
+      } else {
         fade(v.amp.gain, quiet, now)
         v.end = Math.min(v.end, now + 0.05)
       }
@@ -173,6 +178,16 @@ export function createAudio(
   function schedule() {
     if (!gains.music || engine.state !== 'running') return
     const now = engine.currentTime
+    // Один планировщик: в альбоме нет фоновой петли и второй партии уровня.
+    if (preview) {
+      const { events, duration } = preview.sheet
+      if (now >= epoch + duration) return stopRecord()
+      while (cursor < events.length && epoch + events[cursor][0] < now + 0.19) {
+        if (epoch + events[cursor][0] >= now) voice('music', epoch, events[cursor])
+        cursor++
+      }
+      return
+    }
     const elapsedCycles = Math.floor((now - epoch) / score.duration)
     // Пропущенные ноты не догоняем. Пропущенные целиком циклы не перебираем.
     if (elapsedCycles > cycle) {
@@ -181,7 +196,12 @@ export function createAudio(
     }
     let base = epoch + cycle * score.duration
     let at = base + score.events[cursor][0]
-    while (at < now + 0.19) {
+    // Первая отрисовка нового сезона с раздачей может задержать таймер.
+    // Только на переходе заранее ставим начало темы на часы Web Audio;
+    // далее снова короткая очередь. Пауза снимает и будущие ноты.
+    const until = newDeal ? launchAt + 1.15 : now + 0.19
+    newDeal = false
+    while (at < until) {
       if (at >= now) voice('music', base, score.events[cursor])
       cursor++
       if (cursor === score.events.length) {
@@ -197,7 +217,7 @@ export function createAudio(
       stop(timer)
       timer = undefined
       const now = engine.currentTime
-      if (!reset && now >= launchAt) {
+      if (!reset && !preview && now >= launchAt) {
         const elapsed = (now - epoch) % score.duration
         barOnHold = Math.min(score.starts.length - 1, Math.floor(elapsed / score.bar))
       }
@@ -217,7 +237,7 @@ export function createAudio(
     const enabled = prefs.sound && !prefs.paused
     const masterLevel = enabled ? MASTER_GAIN : 0
     const effectsLevel = enabled && prefs.effects ? 0.42 : 0
-    const musicLevel = enabled && prefs.music && prefs.onBoard ? MUSIC_GAIN : 0
+    const musicLevel = enabled && (preview || (prefs.music && prefs.onBoard)) ? MUSIC_GAIN : 0
     if (masterLevel !== gains.master) {
       gains.master = masterLevel
       fade(master.gain, masterLevel, engine.currentTime)
@@ -237,11 +257,11 @@ export function createAudio(
     }
     if (timer === undefined) {
       // Держим только текущую пьесу. Ходы, настройки и пауза её не пересобирают.
-      score ??= compose(prefs.level)
+      if (!preview) score ??= compose(prefs.level)
       // Старые голоса живут не дольше 50 мс. Новый такт начинается после них.
       launchAt = engine.currentTime + 0.07
-      epoch = launchAt - barOnHold * score.bar
-      cursor = score.starts[barOnHold]
+      epoch = preview ? launchAt : launchAt - barOnHold * score.bar
+      cursor = preview ? 0 : score.starts[barOnHold]
       cycle = 0
       schedule()
       timer = every(schedule, 85)
@@ -249,7 +269,12 @@ export function createAudio(
   }
 
   function state(settings, paused, onBoard, level = 1) {
-    if (level !== prefs.level) haltMusic(true)
+    if (preview && (paused || onBoard || settings.sound !== true || level !== prefs.level)) stopRecord()
+    if (level !== prefs.level) {
+      haltMusic(true)
+      // При холодной загрузке контекст ещё закрыт, раздача уже началась.
+      newDeal = engine?.state === 'running'
+    }
     prefs.sound = settings.sound === true
     prefs.effects = settings.effects !== false
     prefs.music = settings.music === true
@@ -261,7 +286,11 @@ export function createAudio(
 
   // Создаём/пробуждаем контекст только из доверенного действия интерфейса.
   function unlock() {
-    if (!prefs.sound || prefs.paused || (!prefs.effects && !prefs.music)) return
+    if (!prefs.sound || prefs.paused || (!prefs.effects && !prefs.music && !preview)) return
+    const request = preview
+    const failed = () => {
+      if (request && request === preview) stopRecord(true)
+    }
     try {
       if (!engine || engine.state === 'closed') {
         haltMusic()
@@ -281,14 +310,32 @@ export function createAudio(
         voices.clear()
         const current = engine
         current.addEventListener?.('statechange', () => {
-          if (current === engine) reconcile()
+          if (current !== engine) return
+          if (current.state === 'closed' && preview) stopRecord(true)
+          else reconcile()
         })
       }
-      if (engine.state !== 'running') Promise.resolve(engine.resume()).then(reconcile, () => {})
+      if (engine.state !== 'running') Promise.resolve(engine.resume()).then(reconcile, failed)
       reconcile()
     } catch {
-      /* Игра продолжает работать, если звуковой контекст недоступен. */
+      failed()
     }
+  }
+
+  function stopRecord(failed = false) {
+    if (!preview) return
+    haltMusic()
+    const { done } = preview
+    preview = undefined
+    reconcile()
+    done(failed)
+  }
+
+  function playRecord(page, duet, done) {
+    if (!prefs.sound || prefs.onBoard || prefs.paused) return
+    stopRecord()
+    preview = { sheet: composeRecord(page, duet), done }
+    unlock()
   }
 
   function play(type = 'ui') {
@@ -299,7 +346,7 @@ export function createAudio(
     const at = engine.currentTime + 0.006
     for (const note of patterns[index]) voice('effects', at, note)
   }
-  return { state, play, unlock }
+  return { state, play, unlock, playRecord, stopRecord }
 }
 
-export const { state: audioState, play, unlock } = createAudio()
+export const { state: audioState, play, unlock, playRecord, stopRecord } = createAudio()

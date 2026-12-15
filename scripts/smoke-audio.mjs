@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
 import { launchBrowser } from './browser.mjs'
-import { deal, fresh, layout, pick, start } from '../src/game.js'
+import { bouquetTrail, deal, fresh, layout, pick, start } from '../src/game.js'
 import { composeGardenScore } from '../src/score.js'
 
 const browser = await launchBrowser()
@@ -305,14 +305,138 @@ async function awards() {
   }
 }
 
+async function album() {
+  const p = await open('web', { width: 320, height: 568 }, true, {
+    stars: Array(15).fill(3),
+    run: start(16),
+    flowers: bouquetTrail(fresh(), 0).levels,
+    effects: false,
+    music: false,
+  })
+  const profile = () => p.evaluate(() => localStorage.getItem('kotogarden_v2:browser'))
+  const before = await profile()
+  await p.tap('#map')
+  await p.tap(act('prev'))
+  await p.tap(act('records'))
+  assert.equal(await p.textContent('.record-info h2'), 'Яблочный дворик')
+  assert.ok(
+    await p
+      .locator('#modal')
+      .evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)
+  )
+  await p.locator(act('listen')).evaluate((button) => button.click())
+  assert.equal(await p.evaluate(() => window.kotoAudio.projects), 0)
+  await p.tap(act('listen'))
+  await heard(p)
+  assert.match(await p.textContent('.record-state'), /дуэт/)
+  const spinning = () => p.locator('.record-disc').evaluate((el) => el.getAnimations().length)
+  assert.ok(await spinning())
+  await p.emulateMedia({ reducedMotion: 'reduce' })
+  assert.equal(await spinning(), 0)
+  await p.tap(act('record-side'))
+  await quiet(p)
+  await p.tap(act('listen'))
+  await heard(p)
+  assert.equal(await spinning(), 0)
+  assert.match(await p.textContent('.record-state'), /соло/)
+  await p.tap(act('record-prev'))
+  await quiet(p)
+  assert.ok(await p.isDisabled(act('listen')))
+  assert.match(await p.textContent('.record-info'), /495/)
+  await p.tap(act('record-latest'))
+  assert.equal(await p.textContent('.record-info h2'), 'Ягодная опушка')
+  await p.keyboard.press('Enter')
+  await heard(p)
+  await p.keyboard.press('Escape')
+  await quiet(p)
+  assert.equal(await p.textContent('.pageturn h2'), 'Яблочный дворик')
+  assert.ok(await p.locator(act('records')).evaluate((el) => document.activeElement === el))
+  // На третьей последовательной отмене native cancel может уже не
+  // допускать preventDefault. Карта должна остаться открытой каждый раз.
+  for (let i = 0; i < 4; i++) {
+    await p.tap(act('records'))
+    await p.keyboard.press('Escape')
+    assert.ok(await p.locator('dialog').isVisible())
+    assert.ok(await p.locator(act('records')).evaluate((el) => el === document.activeElement))
+  }
+  assert.equal(await profile(), before)
+  await p.evaluate(() => {
+    for (const side of ['left', 'right'])
+      document.documentElement.style.setProperty('--inset-' + side, '32px')
+  })
+  // Цветок выступает за свою плитку. Проверяем его и каждую кнопку
+  // относительно края окна; текст кнопок проигрывателя внутри кнопки.
+  const fits = () =>
+    p.locator('#modal').evaluate((modal) => {
+      const bounds = modal.getBoundingClientRect()
+      const overflow = [...modal.querySelectorAll('button, .flower')]
+        .filter((el) => {
+          const box = el.getBoundingClientRect()
+          return (
+            box.left < bounds.left ||
+            box.right > bounds.right ||
+            (el.closest('.record-panel') && el.scrollWidth > el.clientWidth)
+          )
+        })
+        .map((el) => el.dataset.act || el.className)
+      if (!modal.open || modal.scrollWidth > modal.clientWidth) overflow.push('modal')
+      return overflow
+    })
+  assert.deepEqual(await fits(), [])
+  await p.tap(act('records'))
+  assert.deepEqual(await fits(), [])
+  await p.tap(act('record-prev'))
+  assert.deepEqual(await fits(), [])
+  await p.setViewportSize({ width: 568, height: 320 })
+  await p.tap(act('record-latest'))
+  await p.tap(act('listen'))
+  await heard(p)
+  assert.deepEqual(await fits(), [])
+  await p.tap(act('back-records'))
+  await quiet(p)
+  await p.keyboard.press('Escape')
+  assert.ok(!(await p.locator('dialog').isVisible()))
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'map')
+  await p.tap('#heading')
+  await p.waitForSelector('.level-goals')
+  await p.keyboard.press('Escape')
+  assert.ok(!(await p.locator('dialog').isVisible()))
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'heading')
+  await p.close()
+  const y = await open('yandex-ads', { width: 1280, height: 720 }, false, { music: true, effects: false })
+  await y.click('#map')
+  await y.click(act('records'))
+  await y.click(act('listen'))
+  await heard(y)
+  await y.evaluate(() => window.events.game_api_pause())
+  await quiet(y)
+  await y.evaluate(() => window.events.game_api_resume())
+  await quiet(y)
+  assert.equal(await y.textContent(act('listen')), 'Слушать')
+  await y.click(act('listen'))
+  await heard(y)
+  await y.click(act('listen'))
+  await quiet(y)
+  await y.click(act('back-records'))
+  await y.keyboard.press('Escape')
+  await heard(y)
+  await y.click('#sound')
+  await y.click('#map')
+  await y.click(act('records'))
+  assert.ok(await y.isDisabled(act('listen')))
+  await quiet(y)
+  await y.close()
+}
+
 try {
   await mobile()
   await desktop()
   await mapMusic()
   await awards()
+  await album()
   assert.deepEqual(unexpected, [])
   console.log(
-    'Audio: PCM after gesture, distinct tile/three/order/victory, independent modes, mute recovered, SDK/hidden/ad fade and exact score changes 1→2→daily→2 + 500 OK'
+    'Audio: PCM after gesture, distinct tile/three/order/victory, independent modes, mute recovered, SDK/hidden/ad fade and exact score changes 1→2→daily→2 + 500, solo/duet, album focus and no write OK'
   )
 } finally {
   await browser.close()

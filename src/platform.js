@@ -53,6 +53,11 @@ export async function yandex(window, paid, pause) {
   // Условие сборки исключает код покупок даже из повторного входа в версии с рекламой.
   const storeEnabled = import.meta.env?.MODE !== 'yandex-ads' && paid
   const sdk = await limit(window.YaGames.init())
+  // Проверяем язык SDK до входа в игру, независимо от доступности профиля.
+  const requested = sdk.environment?.i18n?.lang
+  const locales = ['ru']
+  if (window.document?.documentElement)
+    window.document.documentElement.lang = locales.find((lang) => lang === requested) ?? locales[0]
   const platform = basic()
   platform.identity = 'ya'
   platform.service = 'Яндекс Игры'

@@ -1578,7 +1578,19 @@ body.fireflies #tray {
 }
 @media (max-height: 640px) {
   dialog:has(.chapter-awards) {
-    padding-top: 14px;
+    padding-block: 14px;
+  }
+  dialog:has(.chapter-awards) h1 {
+    margin-bottom: 6px;
+  }
+  dialog:has(.chapter-awards) .pageturn h2 {
+    margin-block: 0;
+  }
+  dialog:has(.chapter-awards) .album {
+    margin-block: 5px;
+  }
+  dialog:has(.chapter-awards) > p:first-of-type {
+    margin-block: 5px;
   }
 }
 .glade-launch {
@@ -1857,5 +1869,268 @@ dialog p.fitting-note {
   }
   .glade-content .glade-footer .action {
     min-height: 38px;
+  }
+}
+
+/* При боковых отступах мини-приложения учитываем фактическую ширину окна,
+   а не только ширину экрана: звёзды не должны растягивать пятую колонку. */
+dialog:has(.chapter-awards, .record-panel) {
+  container-type: inline-size;
+}
+@container (max-width: 270px) {
+  .lvls {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .level {
+    min-width: 0;
+    font-size: clamp(13px, 6cqw, 1.04em);
+    min-height: 44px;
+  }
+  .level span svg {
+    width: min(0.82em, 5cqw);
+    height: min(0.82em, 5cqw);
+  }
+  .pageturn h2 {
+    font-size: clamp(14px, 7cqw, 1.18em);
+    overflow-wrap: anywhere;
+  }
+  .record-panel .record-controls .action {
+    font-size: clamp(13px, 6.4cqw, 1.06em);
+  }
+  .chapter-awards > div {
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Пластинки с собственными наклейками и сезонными обложками. */
+.grove:has(.record-launch) {
+  gap: 5px;
+  font-size: 0.93em;
+}
+.record-launch {
+  color: #592c68;
+  background: #f4dbff;
+  box-shadow: inset 0 0 0 1.5px #a66bac;
+  min-height: 44px;
+  font-size: 0.96em;
+}
+.record-launch span {
+  font-size: 1.25em;
+}
+.record-panel {
+  display: grid;
+  gap: 8px;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
+}
+.record-panel p,
+.record-panel .action {
+  margin: 0;
+}
+.record-panel .action {
+  min-height: 44px;
+  font-size: 1em;
+}
+.record-view {
+  --view: var(--summer);
+  border-radius: 19px;
+  overflow: hidden;
+  isolation: isolate;
+  position: relative;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(ellipse, #fffbd8a8, #4026544a),
+    var(--view) center 63% / cover;
+  box-shadow:
+    inset 0 0 0 3px #86451c91,
+    inset 0 -8px 15px #57332938;
+  --record-h: min(clamp(96px, 22dvh, 180px), 72cqw);
+  height: var(--record-h);
+}
+.record-view[data-grove='1'] {
+  --view: var(--autumn);
+}
+.record-view[data-grove='2'] {
+  --view: var(--winter);
+}
+.record-view[data-grove='3'] {
+  --view: var(--spring);
+}
+.record-disc {
+  position: absolute;
+  width: calc(var(--record-h) * 0.82);
+  height: calc(var(--record-h) * 0.82);
+  top: 9%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background:
+    repeating-radial-gradient(circle, #eee1ff21 0 1px, transparent 1px 4px),
+    conic-gradient(from -55deg, #201c3c, #785e8c, #242043 18%, #17132d 44%, #705884, #342b56 63%, #1f1731);
+  box-shadow:
+    0 5px 0 #120e24,
+    0 9px 12px #21173170,
+    inset 0 0 0 3px #251632;
+}
+.record-disc i {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 49%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fffdf0, #ffd678);
+  border: 3px solid #e39937;
+  box-shadow: 0 0 0 4px #271d46;
+}
+.record-disc svg {
+  width: 60%;
+  height: 60%;
+}
+.record-arm {
+  position: absolute;
+  width: 8px;
+  height: 53%;
+  top: 16%;
+  left: calc(50% + var(--record-h) * 0.56);
+  transform-origin: top;
+  transform: rotate(9deg);
+  border-radius: 8px;
+  background: linear-gradient(90deg, #d88431, #ffefa0, #da7935);
+  box-shadow: 0 2px 3px #29163894;
+}
+.record-arm::after,
+.record-arm::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -30%);
+  border-radius: 50%;
+  width: 18px;
+  height: 18px;
+  background: #d48038;
+  border: 3px solid #ffe49b;
+  box-shadow: 0 2px 3px #29163894;
+}
+.record-arm::after {
+  border-radius: 3px;
+  width: 9px;
+  height: 12px;
+  top: 100%;
+  background: #583661;
+  border-width: 2px;
+}
+.record-notes span {
+  position: absolute;
+  bottom: 12%;
+  left: 14%;
+  color: white;
+  font-size: 1.8em;
+  text-shadow: 0 2px 2px #4a2a49;
+  opacity: 0;
+}
+.record-notes span:nth-child(2) {
+  left: 23%;
+  animation-delay: 0.61s;
+}
+.record-notes span:nth-child(3) {
+  left: 12%;
+  animation-delay: 1.27s;
+}
+.record-info > span {
+  font-size: 0.86em;
+  color: #76478a;
+}
+.record-info h2 {
+  margin: 0.2em 0;
+}
+.record-controls {
+  display: grid;
+  align-items: center;
+  gap: 8px;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+}
+.record-controls .round {
+  font-size: 32px;
+  width: 44px;
+  height: 44px;
+}
+.record-controls .action {
+  padding-inline: 3px;
+  font-size: 1.06em;
+}
+.record-panel .record-state {
+  font-size: 0.85em;
+  min-height: 1.3em;
+}
+dialog:has(.record-panel) h1 {
+  margin: 0 0 0.35em;
+  font-size: 1.45em;
+}
+.spinning .record-arm {
+  transform: rotate(26deg);
+}
+@keyframes vinyl {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes drift-note {
+  0% {
+    transform: translateY(0) rotate(0);
+    opacity: 0;
+  }
+  25%,
+  65% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-10px, -170%) rotate(-18deg);
+    opacity: 0;
+  }
+}
+@keyframes record-appear {
+  from {
+    transform: translateX(-7px) scale(0.95);
+    opacity: 0.5;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .record-view {
+    animation: record-appear 0.22s ease-out;
+  }
+  .spinning .record-disc {
+    animation: vinyl 4s linear infinite;
+  }
+  .spinning .record-notes span {
+    animation-name: drift-note;
+    animation-duration: 1.9s;
+    animation-iteration-count: infinite;
+  }
+  .record-arm {
+    transition: transform 0.24s ease-in-out;
+  }
+}
+@media (max-height: 640px) {
+  dialog:has(.record-panel) {
+    padding: 14px 16px;
+  }
+  .record-panel {
+    gap: 5px;
+  }
+  .record-view {
+    --record-h: clamp(85px, 18dvh, 108px);
+  }
+}
+@media (max-width: 360px) {
+  .grove:has(.record-launch) {
+    font-size: 0.85em;
+    gap: 3px;
+  }
+  .record-launch {
+    padding-inline: 6px;
   }
 }
