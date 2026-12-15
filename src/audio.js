@@ -1,110 +1,141 @@
+import { composeGardenScore } from './score.js'
+
 // Ритм и ноты написаны для сада: мягкие удары дерева, тёплые колокольчики,
-// короткие переливы. Формат ноты: MIDI, задержка, длительность, громкость, тембр.
+// короткие переливы. Формат ноты: задержка, MIDI, длительность, громкость, тембр.
 const cues = {
-  ui: [[[69, 0, 0.095, 0.09, 'sine']]],
+  ui: [[[0, 69, 0.095, 0.09, 'sine']]],
   tile: [
     [
-      [74, 0, 0.1, 0.16, 'triangle'],
-      [86, 0.003, 0.045, 0.025, 'sine'],
+      [0, 74, 0.1, 0.16, 'triangle'],
+      [0.003, 86, 0.045, 0.025, 'sine'],
     ],
     [
-      [77, 0, 0.08, 0.14, 'triangle'],
-      [89, 0.004, 0.04, 0.022, 'sine'],
+      [0, 77, 0.08, 0.14, 'triangle'],
+      [0.004, 89, 0.04, 0.022, 'sine'],
     ],
     [
-      [71, 0, 0.11, 0.15, 'triangle'],
-      [83, 0.004, 0.05, 0.024, 'sine'],
+      [0, 71, 0.11, 0.15, 'triangle'],
+      [0.004, 83, 0.05, 0.024, 'sine'],
     ],
   ],
   match: [
     [
-      [74, 0, 0.23, 0.18, 'triangle'],
-      [78, 0.065, 0.24, 0.13, 'sine'],
-      [81, 0.13, 0.33, 0.11, 'sine'],
+      [0, 74, 0.23, 0.18, 'triangle'],
+      [0.065, 78, 0.24, 0.13, 'sine'],
+      [0.13, 81, 0.33, 0.11, 'sine'],
     ],
     [
-      [76, 0, 0.21, 0.17, 'triangle'],
-      [81, 0.07, 0.26, 0.13, 'sine'],
-      [86, 0.15, 0.31, 0.09, 'sine'],
+      [0, 76, 0.21, 0.17, 'triangle'],
+      [0.07, 81, 0.26, 0.13, 'sine'],
+      [0.15, 86, 0.31, 0.09, 'sine'],
     ],
   ],
   order: [
     [
-      [67, 0, 0.34, 0.15, 'sine'],
-      [71, 0.085, 0.36, 0.13, 'sine'],
-      [74, 0.17, 0.46, 0.12, 'triangle'],
-      [83, 0.23, 0.47, 0.08, 'sine'],
+      [0, 67, 0.34, 0.15, 'sine'],
+      [0.085, 71, 0.36, 0.13, 'sine'],
+      [0.17, 74, 0.46, 0.12, 'triangle'],
+      [0.23, 83, 0.47, 0.08, 'sine'],
     ],
   ],
   flower: [
     [
-      [81, 0, 0.24, 0.12, 'sine'],
-      [86, 0.09, 0.32, 0.09, 'sine'],
-      [90, 0.17, 0.42, 0.065, 'sine'],
+      [0, 81, 0.24, 0.12, 'sine'],
+      [0.09, 86, 0.32, 0.09, 'sine'],
+      [0.17, 90, 0.42, 0.065, 'sine'],
     ],
   ],
   key: [
     [
-      [79, 0, 0.13, 0.13, 'triangle'],
-      [86, 0.06, 0.23, 0.095, 'sine'],
+      [0, 79, 0.13, 0.13, 'triangle'],
+      [0.06, 86, 0.23, 0.095, 'sine'],
     ],
   ],
   win: [
     [
-      [62, 0, 0.75, 0.16, 'triangle'],
-      [74, 0.02, 0.31, 0.14, 'sine'],
-      [78, 0.14, 0.36, 0.13, 'sine'],
-      [81, 0.26, 0.43, 0.12, 'triangle'],
-      [86, 0.42, 0.68, 0.13, 'sine'],
+      [0, 62, 0.75, 0.16, 'triangle'],
+      [0.02, 74, 0.31, 0.14, 'sine'],
+      [0.14, 78, 0.36, 0.13, 'sine'],
+      [0.26, 81, 0.43, 0.12, 'triangle'],
+      [0.42, 86, 0.68, 0.13, 'sine'],
     ],
   ],
   full: [
     [
-      [57, 0, 0.25, 0.14, 'triangle'],
-      [52, 0.15, 0.32, 0.1, 'sine'],
+      [0, 57, 0.25, 0.14, 'triangle'],
+      [0.15, 52, 0.32, 0.1, 'sine'],
     ],
   ],
   undo: [
     [
-      [77, 0, 0.14, 0.12, 'sine'],
-      [69, 0.075, 0.22, 0.12, 'triangle'],
+      [0, 77, 0.14, 0.12, 'sine'],
+      [0.075, 69, 0.22, 0.12, 'triangle'],
     ],
   ],
   shuffle: [
     [
-      [67, 0, 0.09, 0.1, 'triangle'],
-      [72, 0.058, 0.1, 0.12, 'triangle'],
-      [69, 0.12, 0.18, 0.09, 'triangle'],
+      [0, 67, 0.09, 0.1, 'triangle'],
+      [0.058, 72, 0.1, 0.12, 'triangle'],
+      [0.12, 69, 0.18, 0.09, 'triangle'],
     ],
   ],
   magic: [
     [
-      [76, 0, 0.27, 0.12, 'sine'],
-      [83, 0.065, 0.3, 0.1, 'sine'],
-      [88, 0.13, 0.38, 0.08, 'sine'],
+      [0, 76, 0.27, 0.12, 'sine'],
+      [0.065, 83, 0.3, 0.1, 'sine'],
+      [0.13, 88, 0.38, 0.08, 'sine'],
     ],
   ],
 }
 
-const melody = [
-  74, 0, 78, 81, 83, 81, 76, 0, 78, 0, 74, 71, 76, 78, 74, 0, 71, 74, 79, 81, 79, 74, 67, 0, 76, 0, 74, 71,
-  69, 76, 74, 0,
-]
-const roots = [50, 47, 43, 45]
 export const MAX_VOICES = 16
-const stepTime = 0.465
+export const MUSIC_GAIN = 0.34
+export const MASTER_GAIN = 0.78
 const quiet = 0.0001
+
+// Тот же синтез для живой игры и локального рендера фрагментов.
+export function startGardenVoice(engine, destination, event, music, ended, offset = 0) {
+  const [delay, midi, duration, volume, type] = event
+  const at = offset + delay
+  const osc = engine.createOscillator()
+  const amp = engine.createGain()
+  const v = { osc, amp, at, end: at + duration + 0.015 }
+  osc.type = type
+  osc.frequency.value = 440 * 2 ** ((midi - 69) / 12)
+  amp.gain.value = quiet
+  amp.gain.setValueAtTime(quiet, at)
+  const attack = music ? 0.023 : 0.009
+  amp.gain.exponentialRampToValueAtTime(volume, at + attack)
+  if (music) {
+    amp.gain.exponentialRampToValueAtTime(volume * 0.52, at + duration * 0.55)
+  }
+  amp.gain.exponentialRampToValueAtTime(quiet, at + duration)
+  osc.connect(amp).connect(destination)
+  osc.onended = () => {
+    ended?.(v)
+    osc.disconnect()
+    amp.disconnect()
+  }
+  osc.start(at)
+  osc.stop(v.end)
+  return v
+}
 
 export function createAudio(
   makeContext = () => new (globalThis.AudioContext || globalThis.webkitAudioContext)(),
   every = setInterval,
-  stop = clearInterval
+  stop = clearInterval,
+  compose = composeGardenScore
 ) {
-  let engine, buses, master, timer
-  let step = 0
-  let next = 0
-  let prefs = { sound: false, effects: true, music: false, paused: true, onBoard: false }
+  let engine, buses, master, timer, score
+  let cursor = 0
+  let barOnHold = 0
+  let epoch = 0
+  let cycle = 0
+  let launchAt = 0
+  const prefs = { sound: false, effects: true, music: false, paused: true, onBoard: false, level: 1 }
   const voices = new Set()
+  const forget = (v) => voices.delete(v)
   const counts = Object.create(null)
   const gains = { master: 0, effects: 0, music: 0 }
 
@@ -118,30 +149,15 @@ export function createAudio(
     param.setTargetAtTime(amount, now, 0.014)
   }
 
-  function voice(bus, [midi, delay, duration, volume, type], start) {
+  function voice(bus, offset, event) {
     if (voices.size >= MAX_VOICES) return
-    const at = start + delay
-    const osc = engine.createOscillator()
-    const amp = engine.createGain()
-    const v = { bus, osc, amp, at, end: at + duration + 0.015 }
+    const v = startGardenVoice(engine, buses[bus], event, bus === 'music', forget, offset)
+    v.bus = bus
     voices.add(v)
-    osc.type = type
-    osc.frequency.value = 440 * 2 ** ((midi - 69) / 12)
-    amp.gain.value = quiet
-    amp.gain.setValueAtTime(quiet, at)
-    amp.gain.exponentialRampToValueAtTime(volume, at + 0.009)
-    amp.gain.exponentialRampToValueAtTime(quiet, at + duration)
-    osc.connect(amp).connect(buses[bus])
-    osc.onended = () => {
-      voices.delete(v)
-      osc.disconnect()
-      amp.disconnect()
-    }
-    osc.start(at)
-    osc.stop(v.end)
   }
 
   function release(bus) {
+    if (!engine || engine.state === 'closed') return
     const now = engine.currentTime
     for (const v of voices) {
       if (v.bus !== bus || v.end <= now) continue
@@ -157,54 +173,89 @@ export function createAudio(
   function schedule() {
     if (!gains.music || engine.state !== 'running') return
     const now = engine.currentTime
-    // После сна вкладки не проигрываем очередь пропущенных нот.
-    if (next < now) next = now + 0.035
-    while (next < now + 0.19) {
-      const n = melody[step % melody.length]
-      const root = roots[Math.floor((step % melody.length) / 8)]
-      if (n) voice('music', [n, 0, 0.62, 0.11, 'sine'], next)
-      if (step % 4 === 0) voice('music', [root + (step % 8 ? 7 : 0), 0.025, 1.65, 0.1, 'triangle'], next)
-      if (step % 8 === 6) voice('music', [root + 19, 0.055, 0.95, 0.075, 'sine'], next)
-      step = (step + 1) % melody.length
-      next += stepTime
+    const elapsedCycles = Math.floor((now - epoch) / score.duration)
+    // Пропущенные ноты не догоняем. Пропущенные целиком циклы не перебираем.
+    if (elapsedCycles > cycle) {
+      cycle = elapsedCycles
+      cursor = 0
+    }
+    let base = epoch + cycle * score.duration
+    let at = base + score.events[cursor][0]
+    while (at < now + 0.19) {
+      if (at >= now) voice('music', base, score.events[cursor])
+      cursor++
+      if (cursor === score.events.length) {
+        cursor = 0
+        base = epoch + ++cycle * score.duration
+      }
+      at = base + score.events[cursor][0]
+    }
+  }
+
+  function haltMusic(reset = false) {
+    if (timer !== undefined) {
+      stop(timer)
+      timer = undefined
+      const now = engine.currentTime
+      if (!reset && now >= launchAt) {
+        const elapsed = (now - epoch) % score.duration
+        barOnHold = Math.min(score.starts.length - 1, Math.floor(elapsed / score.bar))
+      }
+      release('music')
+    }
+    if (reset) {
+      score = undefined
+      barOnHold = 0
     }
   }
 
   function reconcile() {
-    if (!engine || !buses || engine.state === 'closed') return
+    if (!engine || !buses || engine.state === 'closed') {
+      haltMusic()
+      return
+    }
     const enabled = prefs.sound && !prefs.paused
-    const levels = {
-      master: enabled ? 0.78 : 0,
-      effects: enabled && prefs.effects ? 0.42 : 0,
-      music: enabled && prefs.music && prefs.onBoard ? 0.34 : 0,
+    const masterLevel = enabled ? MASTER_GAIN : 0
+    const effectsLevel = enabled && prefs.effects ? 0.42 : 0
+    const musicLevel = enabled && prefs.music && prefs.onBoard ? MUSIC_GAIN : 0
+    if (masterLevel !== gains.master) {
+      gains.master = masterLevel
+      fade(master.gain, masterLevel, engine.currentTime)
     }
-    for (const [channel, amount] of Object.entries(levels)) {
-      if (amount === gains[channel]) continue
-      gains[channel] = amount
-      const param = (channel === 'master' ? master : buses[channel]).gain
-      fade(param, amount, engine.currentTime)
-      if (!amount && channel !== 'master') release(channel)
+    if (effectsLevel !== gains.effects) {
+      gains.effects = effectsLevel
+      fade(buses.effects.gain, effectsLevel, engine.currentTime)
+      if (!effectsLevel) release('effects')
     }
-    if (gains.music && engine.state === 'running') {
-      if (timer === undefined) {
-        next = engine.currentTime + 0.035
-        schedule()
-        timer = every(schedule, 85)
-      }
-    } else if (timer !== undefined) {
-      stop(timer)
-      timer = undefined
+    if (musicLevel !== gains.music) {
+      gains.music = musicLevel
+      fade(buses.music.gain, musicLevel, engine.currentTime)
+    }
+    if (!musicLevel || engine.state !== 'running') {
+      haltMusic()
+      return
+    }
+    if (timer === undefined) {
+      // Держим только текущую пьесу. Ходы, настройки и пауза её не пересобирают.
+      score ??= compose(prefs.level)
+      // Старые голоса живут не дольше 50 мс. Новый такт начинается после них.
+      launchAt = engine.currentTime + 0.07
+      epoch = launchAt - barOnHold * score.bar
+      cursor = score.starts[barOnHold]
+      cycle = 0
+      schedule()
+      timer = every(schedule, 85)
     }
   }
 
-  function state(settings, paused, onBoard) {
-    prefs = {
-      sound: settings.sound === true,
-      effects: settings.effects !== false,
-      music: settings.music === true,
-      paused,
-      onBoard,
-    }
+  function state(settings, paused, onBoard, level = 1) {
+    if (level !== prefs.level) haltMusic(true)
+    prefs.sound = settings.sound === true
+    prefs.effects = settings.effects !== false
+    prefs.music = settings.music === true
+    prefs.paused = paused
+    prefs.onBoard = onBoard
+    prefs.level = level
     reconcile()
   }
 
@@ -213,6 +264,7 @@ export function createAudio(
     if (!prefs.sound || prefs.paused || (!prefs.effects && !prefs.music)) return
     try {
       if (!engine || engine.state === 'closed') {
+        haltMusic()
         engine = makeContext()
         master = engine.createGain()
         master.gain.value = 0
@@ -227,9 +279,10 @@ export function createAudio(
         }
         gains.master = 0
         voices.clear()
-        if (timer !== undefined) stop(timer)
-        timer = undefined
-        engine.addEventListener?.('statechange', reconcile)
+        const current = engine
+        current.addEventListener?.('statechange', () => {
+          if (current === engine) reconcile()
+        })
       }
       if (engine.state !== 'running') Promise.resolve(engine.resume()).then(reconcile, () => {})
       reconcile()
@@ -244,7 +297,7 @@ export function createAudio(
     if (!patterns) return
     const index = (counts[type] = ((counts[type] ?? -1) + 1) % patterns.length)
     const at = engine.currentTime + 0.006
-    for (const note of patterns[index]) voice('effects', note, at)
+    for (const note of patterns[index]) voice('effects', at, note)
   }
   return { state, play, unlock }
 }

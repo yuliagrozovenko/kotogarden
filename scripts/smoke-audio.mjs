@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
 import { launchBrowser } from './browser.mjs'
 import { deal, fresh, layout, pick, start } from '../src/game.js'
+import { composeGardenScore } from '../src/score.js'
 
 const browser = await launchBrowser()
 const unexpected = []
@@ -38,6 +39,7 @@ async function open(mode, viewport, touch, settings) {
       window.kotoAudio = {
         projects: 0,
         notes: [],
+        queue: [],
         peak() {
           if (!analyser) return 0
           analyser.getFloatTimeDomainData(samples)
@@ -64,9 +66,18 @@ async function open(mode, viewport, touch, settings) {
         createOscillator() {
           const source = super.createOscillator()
           const start = source.start.bind(source)
+          const stop = source.stop.bind(source)
+          let record
           source.start = (when) => {
-            window.kotoAudio.notes.push([Math.round(source.frequency.value), source.type])
+            const hz = Math.round(source.frequency.value)
+            record = { at: when, until: Infinity, hz, wave: source.type }
+            window.kotoAudio.notes.push([hz, source.type])
+            window.kotoAudio.queue.push(record)
             return start(when)
+          }
+          source.stop = (when) => {
+            if (record) record.until = when
+            return stop(when)
           }
           return source
         }
@@ -186,6 +197,78 @@ async function desktop() {
   await p.close()
 }
 
+async function expectedScore(p, level, before) {
+  const score = composeGardenScore(level)
+  const expected = score.events.filter(([at]) => at < 1.65)
+  await p.waitForFunction((count) => window.kotoAudio.queue.length >= count, before + expected.length)
+  const list = await p.evaluate((offset) => {
+    const queue = window.kotoAudio.queue
+    return {
+      calls: queue.slice(offset),
+      oldEnd: Math.max(0, ...queue.slice(0, offset).map((e) => e.until)),
+    }
+  }, before)
+  const first = list.calls[0].at
+  assert.ok(first > list.oldEnd, 'previous score fades completely first: ' + level)
+  for (const [i, [at, midi, , , wave]] of expected.entries()) {
+    assert.equal(list.calls[i].hz, Math.round(440 * 2 ** ((midi - 69) / 12)), 'pitch ' + level + ':' + i)
+    assert.equal(list.calls[i].wave, wave)
+    assert.ok(Math.abs(list.calls[i].at - first - at) < 1e-5, 'rhythm ' + level + ':' + i)
+  }
+  await heard(p)
+}
+
+async function mapMusic() {
+  const p = await open('web', { width: 320, height: 600 }, true, {
+    music: true,
+    effects: false,
+    stars: [3],
+  })
+  // Не меняем поле для разблокировки WebAudio; открытое меню должно быть тихим.
+  await p.tap('#settings')
+  await quiet(p)
+  let before = (await readNotes(p)).length
+  await p.tap(act('resume'))
+  await expectedScore(p, 1, before)
+  await p.tap('#map')
+  await p.tap(act('2'))
+  await quiet(p)
+  before = (await readNotes(p)).length
+  await p.tap(act('begin'))
+  await expectedScore(p, 2, before)
+
+  await p.tap('#map')
+  await quiet(p)
+  before = (await readNotes(p)).length
+  await p.tap(act('daily'))
+  const dailyLevel = await p.evaluate(
+    () => JSON.parse(localStorage.getItem('kotogarden_v2:browser')).run.level
+  )
+  assert.ok(dailyLevel > 500)
+  await expectedScore(p, dailyLevel, before)
+  await p.tap('#map')
+  await quiet(p)
+  before = (await readNotes(p)).length
+  await p.tap(act('daily'))
+  await expectedScore(p, 2, before)
+  assert.equal(await p.textContent('#level'), 'Уровень 2')
+  await p.close()
+
+  const last = await open('web', { width: 1280, height: 720 }, false, {
+    music: true,
+    effects: false,
+    stars: Array(499).fill(3),
+    run: start(500),
+  })
+  await last.locator('#settings').press('Enter')
+  await quiet(last)
+  before = (await readNotes(last)).length
+  await last.locator(act('resume')).press('Enter')
+  await expectedScore(last, 500, before)
+  assert.equal(await last.textContent('#level'), 'Уровень 500')
+  await last.close()
+}
+
 async function awards() {
   const run = start(3)
   const cells = layout(3)
@@ -225,10 +308,11 @@ async function awards() {
 try {
   await mobile()
   await desktop()
+  await mapMusic()
   await awards()
   assert.deepEqual(unexpected, [])
   console.log(
-    'Audio: PCM after gesture, distinct tile/three/order/victory, independent modes, no music in menus, mute recovered, SDK/hidden/ad fade OK'
+    'Audio: PCM after gesture, distinct tile/three/order/victory, independent modes, mute recovered, SDK/hidden/ad fade and exact score changes 1→2→daily→2 + 500 OK'
   )
 } finally {
   await browser.close()

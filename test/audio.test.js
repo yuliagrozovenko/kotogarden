@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createAudio, MAX_VOICES } from '../src/audio.js'
+import { composeGardenScore } from '../src/score.js'
 
 class Param {
   value = 0
@@ -67,7 +68,7 @@ class AudioMock {
   }
 }
 
-function setup() {
+function setup(compose) {
   let opened = 0
   const context = new AudioMock()
   const timers = new Map()
@@ -81,9 +82,14 @@ function setup() {
       timers.set(id, fn)
       return id
     },
-    (id) => timers.delete(id)
+    (id) => timers.delete(id),
+    compose
   )
-  return { context, timers, opened: () => opened, ...api }
+  function tick(time) {
+    context.advance(time)
+    for (const schedule of timers.values()) schedule()
+  }
+  return { context, timers, tick, opened: () => opened, ...api }
 }
 
 test('контекст и музыка не запускаются до жеста, эффекты и музыка переключаются независимо', () => {
@@ -193,4 +199,106 @@ test('поздний resume не запускает ничего, если в о
   x.state(prefs, false, true)
   assert.equal(x.timers.size, 1)
   assert.ok(x.context.oscillators.length > 0)
+})
+
+const atStart = (score, bar = 0) => {
+  const first = score.starts[bar]
+  return score.events
+    .slice(first)
+    .filter(([at]) => at - score.events[first][0] < 0.12)
+    .map((event) => Math.round(440 * 2 ** ((event[1] - 69) / 12)))
+}
+const notesOf = (oscillators) => oscillators.map((osc) => Math.round(osc.frequency.value))
+
+test('партитура компилируется один раз на карту, пауза возвращает такт, смена начинает новую', () => {
+  const calls = []
+  const x = setup((level) => {
+    calls.push(level)
+    return composeGardenScore(level)
+  })
+  const prefs = { sound: true, music: true, effects: false }
+  x.state(prefs, false, true, 1)
+  assert.deepEqual(calls, [])
+  x.unlock()
+  assert.deepEqual(calls, [1])
+  const first = composeGardenScore(1)
+  assert.deepEqual(notesOf(x.context.oscillators), atStart(first))
+
+  // 20 ходов, обновления UI и настройки на той же карте.
+  for (let i = 1; i <= 20; i++) {
+    x.tick(i * 0.19)
+    x.state(prefs, false, true, 1)
+  }
+  const boundary = x.context.oscillators.length
+  x.state(prefs, true, true, 1)
+  x.state(prefs, true, false, 1)
+  assert.equal(x.timers.size, 0)
+  x.state(prefs, false, false, 1)
+  assert.equal(x.context.oscillators.length, boundary)
+  const now = x.context.currentTime
+  x.state(prefs, false, true, 1)
+  assert.deepEqual(calls, [1])
+  assert.deepEqual(notesOf(x.context.oscillators.slice(boundary)), atStart(first, 1))
+  assert.ok(x.context.oscillators.slice(boundary).every((note) => note.starts >= now + 0.069))
+  assert.ok(x.context.oscillators.slice(0, boundary).every((note) => note.ends <= now + 0.051))
+
+  const swap = x.context.oscillators.length
+  x.state(prefs, false, true, 500)
+  assert.deepEqual(calls, [1, 500])
+  assert.equal(x.timers.size, 1)
+  assert.deepEqual(notesOf(x.context.oscillators.slice(swap)), atStart(composeGardenScore(500)))
+  assert.ok(x.context.oscillators.slice(0, swap).every((note) => note.ends <= now + 0.051))
+  x.state({ ...prefs, music: false }, false, true, 241)
+  assert.deepEqual(calls, [1, 500])
+  x.tick(now + 2)
+  x.state(prefs, false, true, 241)
+  x.state(prefs, false, true, 1)
+  assert.deepEqual(calls, [1, 500, 241, 1], 'хранится только текущая карта')
+})
+
+test('петля повторяет и высоты, и интервалы, после долгой задержки очередь не догоняет пропуски', () => {
+  const level = 241
+  const score = composeGardenScore(level)
+  const x = setup()
+  x.state({ sound: true, music: true }, false, true, level)
+  x.unlock()
+  const base = x.context.oscillators[0].starts
+  const first = x.context.oscillators.length
+  for (let t = 0.085; t < score.duration + base; t += 0.085) x.tick(t)
+  const notes = x.context.oscillators
+  assert.equal(notes.filter((n) => n.starts < base + score.duration).length, score.events.length)
+  const next = notes.filter((n) => n.starts >= base + score.duration)
+  assert.equal(next.length, first)
+  assert.deepEqual(notesOf(next), notesOf(notes.slice(0, first)))
+  assert.ok(next.every((n, idx) => Math.abs(n.starts - notes[idx].starts - score.duration) < 1e-9))
+
+  const length = notes.length
+  const after = base + score.duration * 5000 - 0.055
+  x.tick(after)
+  assert.ok(notes.slice(length).length > 0 && notes.slice(length).length <= 4)
+  assert.ok(notes.slice(length).every((n) => n.starts >= after && n.starts < after + 0.19))
+})
+
+test('отложенный resume не воспроизводит старую карту после переключений и вложенной паузы', async () => {
+  const called = []
+  const x = setup((level) => {
+    called.push(level)
+    return composeGardenScore(level)
+  })
+  const prefs = { sound: true, music: true }
+  x.context.state = 'suspended'
+  let resume
+  x.context.resume = () => new Promise((resolved) => (resume = resolved))
+  x.state(prefs, false, true, 1)
+  x.unlock()
+  x.state(prefs, true, true, 241)
+  x.state(prefs, true, false, 500)
+  x.context.state = 'running'
+  resume()
+  await Promise.resolve()
+  assert.deepEqual(called, [])
+  assert.equal(x.context.oscillators.length, 0)
+  x.state(prefs, false, true, 500)
+  assert.deepEqual(called, [500])
+  assert.deepEqual(notesOf(x.context.oscillators), atStart(composeGardenScore(500)))
 })

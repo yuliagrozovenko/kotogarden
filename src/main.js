@@ -65,7 +65,7 @@ function sync() {
     sdk.gameplay(active)
     playing = active
   }
-  audioState(save, pauses.size > 0, active)
+  audioState(save, pauses.size > 0, active, save.run.level)
   $('game').inert = !!pauses.size
   modal.inert = !!pauses.size
 }
