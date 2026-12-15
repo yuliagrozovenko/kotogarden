@@ -1198,3 +1198,84 @@ body[data-season='3'] #air i {
     animation: arrive 0.16s ease-out;
   }
 }
+
+.targets .bud:after {
+  content: '✿';
+  font: 900 clamp(14px, 2.4vmin, 26px)/1 sans-serif;
+  display: grid;
+  place-items: center;
+  position: absolute;
+  right: 2%;
+  top: 0;
+  width: 36%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #fffad9;
+  color: #ea3872;
+  box-shadow: 0 2px 3px #8f5218;
+  animation: bud 2s ease-in-out infinite alternate;
+}
+.targets [data-mark='vine'] {
+  background: repeating-linear-gradient(45deg, #30553650 0 12%, #29664788 12% 18%);
+  border-radius: 24%;
+}
+.targets .ivy {
+  background: #397225;
+  color: #fffbce;
+  font-size: clamp(16px, 3vmin, 28px);
+}
+@keyframes bud {
+  to {
+    transform: rotate(22deg) scale(1.09);
+  }
+}
+body.fireflies:before {
+  filter: brightness(0.62) saturate(0.88) hue-rotate(30deg) !important;
+}
+body.fireflies #air i {
+  background: #fffecd !important;
+  border-radius: 50%;
+  width: 7px;
+  height: 7px;
+  box-shadow:
+    0 0 9px 5px #ffe451,
+    0 0 27px 8px #f7ff8e !important;
+  animation-name: lantern;
+}
+body.fireflies #tray {
+  box-shadow:
+    0 0 24px #ffa300,
+    inset 0 3px 4px #b15e15;
+  border-color: #ffc246;
+}
+@keyframes lantern {
+  0%,
+  100% {
+    transform: translate(0, 95vh);
+    opacity: 0.2;
+  }
+  35% {
+    transform: translate(5vw, 47vh);
+    opacity: 1;
+  }
+  68% {
+    transform: translate(-3vw, 20vh);
+    opacity: 0.65;
+  }
+}
+dialog .level.contract {
+  position: relative;
+}
+dialog .level.contract:after {
+  content: '✿';
+  color: #ffebaf;
+  background: #d94178;
+  border-radius: 50%;
+  padding: 0.08em;
+  font-size: 14px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .targets .bud:after {
+    animation: none;
+  }
+}

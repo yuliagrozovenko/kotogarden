@@ -1,4 +1,5 @@
 import { launchBrowser } from './browser.mjs'
+import { beforeFlowers } from '../test/legacy.js'
 import { readFile, mkdir } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
 import assert from 'node:assert/strict'
@@ -130,6 +131,20 @@ try {
   assert.match(await page.textContent('#score'), /^1 /)
   await page.close()
   console.log('Offline: reload, undo, victory, next level, daily and return OK')
+  const legacy = await open('web', { seed: beforeFlowers, flat: true })
+  assert.equal(await legacy.textContent('#level'), 'Уровень 4')
+  assert.equal(await legacy.textContent('#coins'), '237')
+  assert.equal(await legacy.locator('.filled').count(), 1)
+  await legacy.tap('#undo')
+  assert.equal(await legacy.locator('.filled').count(), 3)
+  assert.equal(await legacy.locator('.targets .bud').count(), 0)
+  await legacy.tap('#settings')
+  await legacy.tap(act('restart'))
+  await legacy.tap(act('yes'))
+  assert.match(await legacy.textContent('#tip'), /Цветки/)
+  assert.equal(await legacy.textContent('#coins'), '237')
+  await legacy.close()
+  console.log('Legacy 1.0: progress, undo and fresh bloom rules after restart OK')
   const web = await open('web', { viewport: { width: 390, height: 844 } })
   await web.screenshot({ path: 'release/screens/mobile.png' })
   await web.tap('#shop')

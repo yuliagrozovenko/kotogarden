@@ -35,6 +35,7 @@ export const seasons = ['Лето', 'Осень', 'Зима', 'Весна']
 export function traits(level) {
   const boss = level % CHAPTER === 0
   return {
+    bloom: level >= 4 && (boss || level % 3 !== 0),
     leaves: level >= 6 && (boss || [0, 1].includes(level % 6)),
     ice: level >= 9 && (boss || [1, 4].includes(level % 5)),
     gate: level >= 16 && (boss || [0, 2].includes(level % 4)),
@@ -142,7 +143,13 @@ const shapes = [
     [5, 5, 3],
   ],
 ]
-export function layout(level) {
+// В 1.0 не было цветов. Посреди старой партии нельзя запирать доступные
+// плитки, выдавать новый букет или отвергать сохранённый из-за него ход.
+export function layoutForRun(run) {
+  return layout(run.level, run.bouquet !== undefined)
+}
+
+export function layout(level, flowers = true) {
   const difficulty = level > LEVELS ? 27 : level
   const pattern = level === 1 ? 0 : 1 + ((level * 7 + chapter(level) * 4) % (shapes.length - 1))
   const rows = shapes[pattern].slice(0, difficulty < 5 ? 2 : 3)
@@ -177,8 +184,8 @@ export function layout(level) {
       c.z > cell.z && Math.abs(c.x - cell.x) < 1 && Math.abs(c.y - cell.y) < 1 ? [i] : []
     )
   })
-  const { ice, gate } = traits(level)
-  if (ice || gate) {
+  const { ice, gate, bloom } = traits(level)
+  if (ice || gate || bloom) {
     // Place locks after the key in the constructive solution. Frost starts
     // beyond a whole batch of three matches per step, on bottom tiles only.
     const path = route(
@@ -186,6 +193,16 @@ export function layout(level) {
       cells,
       dealRandom(level, 0)
     )
+    if (bloom && flowers) {
+      // Buds always precede the vine in the constructive solution.
+      const count = difficulty < 30 ? 2 : difficulty < 90 ? 3 : 4
+      for (let j = 0; j < count; j++) cells[path[1 + j * 2]].bud = true
+      const buds = path.filter((i) => cells[i].bud)
+      if (difficulty >= 12)
+        for (const id of path.slice(10, 10 + count)) {
+          if (!cells[id].frost) cells[id].vines = buds
+        }
+    }
     if (gate) {
       const key = path[0]
       cells[key].key = true
@@ -208,6 +225,7 @@ export function blocked(r, cells, id, found = r.board.length / 3 - remaining(r))
   if (r.mixes) return ''
   if (cell.requires !== undefined && r.board[cell.requires] >= 0) return 'lock'
   if (cell.frost > found) return 'ice'
+  if (cell.vines?.some((i) => r.board[i] >= 0)) return 'vine'
   return ''
 }
 
@@ -273,6 +291,7 @@ export function start(level) {
   const board = cells.map((_, i) => palette[Math.floor(i / 3) % kinds])
   const run = { level, board, tray: [], previous: null, assists: 0, mixes: 0 }
   const solution = deal(run, cells)
+  if (traits(level).bloom) run.bouquet = false
   if (traits(level).order) {
     run.target = board[solution[0]]
     run.delivered = false
@@ -284,12 +303,22 @@ export function remaining(run) {
   return (run.board.filter((f) => f >= 0).length + run.tray.length) / 3
 }
 
+export function blooms(run, cells) {
+  const planted = cells.filter((c) => c.bud).length
+  const left = cells.reduce((n, c, i) => n + Number(c.bud === true && run.board[i] >= 0), 0)
+  return { planted, left, limit: planted + 1 }
+}
 export function pick(run, cells, id, capacity = slotCount) {
   if (!Number.isInteger(id) || blocked(run, cells, id) || run.tray.length >= capacity) return null
   const fruit = run.board[id]
   run.previous = { id, fruit, tray: [...run.tray] }
   if (run.target !== undefined) run.previous.delivered = run.delivered
+  if (run.bouquet) run.previous.bouquet = true
   run.board[id] = -1
+  if (cells[id].bud && !run.mixes) {
+    const { left, limit } = blooms(run, cells)
+    if (!left && run.board.length / 3 - remaining(run) < limit) run.bouquet = true
+  }
   let slot = run.tray.lastIndexOf(fruit) + 1
   if (!slot) slot = run.tray.length
   run.tray.splice(slot, 0, fruit)
@@ -309,6 +338,7 @@ export function assist(run, cells, name, capacity = slotCount) {
   if (name === 'undo') {
     if (!run.previous) return false
     const { id, fruit, tray } = run.previous
+    if (run.bouquet !== undefined) run.bouquet = !!run.previous.bouquet
     run.board[id] = fruit
     run.tray = tray
     if (run.target !== undefined) run.delivered = run.previous.delivered
@@ -365,10 +395,16 @@ export function complete(save) {
       : ['magic', 'undo', 'shuffle'][(run.level / 5) % 3]
     save.boosters[gift]++
   }
+  // The flower collection is independent of stars and can be earned on replay.
+  const bouquet = !!(run.bouquet && !daily && !save.flowers?.includes(run.level))
+  if (bouquet) {
+    ;(save.flowers ??= []).push(run.level)
+    save.boosters.undo++
+  }
   save.coins += coins
   if (daily) save.daily = Math.max(run.level, save.daily)
   else save.stars[run.level - 1] = Math.max(stars, previous)
-  return { coins, stars, gift, tip }
+  return { coins, stars, gift, tip, bouquet }
 }
 
 const natural = (n) => Number.isSafeInteger(n) && n >= 0
@@ -388,8 +424,13 @@ function validRun(r, unlocked) {
     !r.tray.every(isFruit)
   )
     return false
-  const cells = layout(r.level)
+  const cells = layoutForRun(r)
   if (r.board.length !== cells.length) return false
+  if (
+    r.bouquet !== undefined &&
+    (typeof r.bouquet !== 'boolean' || !traits(r.level).bloom || (r.bouquet && blooms(r, cells).left))
+  )
+    return false
   if (traits(r.level).order && (!isFruit(r.target) || typeof r.delivered !== 'boolean')) return false
   if (!traits(r.level).order && (r.target !== undefined || r.delivered !== undefined)) return false
   const valid = fruitNames.every((_, f) => {
@@ -413,10 +454,14 @@ function validRun(r, unlocked) {
       if (typeof r.previous.delivered !== 'boolean') return false
       before.delivered = r.previous.delivered
     }
+    if (r.previous.bouquet !== undefined && (r.previous.bouquet !== true || !r.bouquet || cells[id].bud))
+      return false
+    if (r.bouquet !== undefined) before.bouquet = !!r.previous.bouquet
     before.board[id] = fruit
     if (
       !pick(before, cells, id, 8) ||
       before.tray.join() !== r.tray.join() ||
+      before.bouquet !== r.bouquet ||
       before.delivered !== r.delivered
     )
       return false
@@ -433,6 +478,10 @@ export function readSave(raw) {
       s.stars.length > LEVELS ||
       !s.stars.every((n) => [1, 2, 3].includes(n)) ||
       !natural(s.updated) ||
+      (s.flowers !== undefined &&
+        (!Array.isArray(s.flowers) ||
+          s.flowers.length > LEVELS ||
+          !s.flowers.every((n) => Number.isInteger(n) && n > 0 && n <= LEVELS))) ||
       !natural(s.coins) ||
       !natural(s.daily) ||
       !Object.keys(costs).every((k) => natural(s.boosters?.[k])) ||

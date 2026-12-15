@@ -292,10 +292,16 @@ export function createBoard(stage, onPick, onBlocked) {
             ? 'leaves'
             : ''
           : obstruction || (c.key && !run.mixes ? 'key' : '')
+      btn.classList.toggle('bud', !!(open && c.bud && !run.mixes))
       const previous = btn.dataset.mark
       if (previous !== mark) {
         btn.dataset.mark = mark
-        btn.innerHTML = mark && mark !== 'leaves' ? '<i>' + icon(mark) + '</i>' : ''
+        btn.innerHTML =
+          mark === 'vine'
+            ? '<i class="ivy">❧</i>'
+            : mark && mark !== 'leaves'
+              ? '<i>' + icon(mark) + '</i>'
+              : ''
         if (previous && !mark && !animate && !reduced()) {
           btn.animate(
             [
@@ -306,10 +312,12 @@ export function createBoard(stage, onPick, onBlocked) {
           )
         }
       }
-      const prefix = { ice: 'Лёд · ', lock: 'Замок · ', key: 'Ключ · ' }
+      const prefix = { vine: 'Лоза · ', ice: 'Лёд · ', lock: 'Замок · ', key: 'Ключ · ' }
       btn.setAttribute(
         'aria-label',
-        mark === 'leaves' ? 'Под листьями' : (prefix[mark] || '') + fruitNames[f]
+        mark === 'leaves'
+          ? 'Под листьями'
+          : (prefix[mark] || (open && c.bud && !run.mixes ? 'Цветок · ' : '')) + fruitNames[f]
       )
       btn.setAttribute('aria-disabled', String(!open))
       btn.tabIndex = open ? 0 : -1

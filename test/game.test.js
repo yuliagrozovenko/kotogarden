@@ -1,8 +1,10 @@
+import { beforeFlowers, beforeVines } from './legacy.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   LEVELS,
   layout,
+  layoutForRun,
   fresh,
   start,
   free,
@@ -152,4 +154,70 @@ test('Восстановление хода не позволяет измени
   assert.deepEqual(readSave(JSON.stringify(save)), save)
   save.run.previous.delivered = true
   assert.equal(readSave(save), null)
+})
+
+test('букеты и лоза достижимы, отмена возвращает цветок и повтор не удваивает подарок', () => {
+  let count = 0
+  for (let level = 4; level <= 180; level++) {
+    const cells = layout(level)
+    if (!cells.some((c) => c.bud)) continue
+    count++
+    const s = fresh()
+    s.stars = Array(level - 1).fill(3)
+    const r = (s.run = start(level)),
+      path = deal(r, cells)
+    let once = false
+    for (const i of path) {
+      assert.ok(pick(r, cells, i))
+      if (!once && r.bouquet) {
+        once = true
+        assert.ok(assist(r, cells, 'undo'))
+        assert.ok(!r.bouquet)
+        assert.ok(pick(r, cells, i))
+        assert.ok(r.bouquet)
+        assert.ok(readSave(JSON.stringify(s)))
+      }
+    }
+    assert.equal(complete(s).bouquet, true)
+    assert.equal(complete(s).bouquet, false)
+    assert.deepEqual(s.flowers, [level])
+  }
+  assert.ok(count >= 120)
+})
+
+test('Старая партия после последнего цветка сохраняет прогресс и отмену без новой награды', () => {
+  const save = readSave(JSON.stringify(beforeFlowers))
+  assert.deepEqual(save, beforeFlowers)
+  const cells = layoutForRun(save.run)
+  assert.ok(cells.every((c) => !c.bud && !c.vines))
+  assert.ok(assist(save.run, cells, 'undo'))
+  assert.deepEqual(save.run.tray, [4, 1, 1])
+  assert.ok(pick(save.run, cells, 32))
+  assert.deepEqual(save.run.board, beforeFlowers.run.board)
+  assert.equal(save.run.bouquet, undefined)
+  assert.deepEqual(readSave(JSON.stringify(save)), save)
+  const freshRun = start(4)
+  const newCells = layoutForRun(freshRun)
+  for (const id of [40, 37, 43, 32]) assert.ok(pick(freshRun, newCells, id))
+  assert.equal(freshRun.bouquet, true)
+  assert.ok(assist(freshRun, newCells, 'undo'))
+  assert.equal(freshRun.bouquet, false)
+  assert.deepEqual(readSave(JSON.stringify({ ...save, run: freshRun }))?.run, freshRun)
+})
+
+test('Во время задания дня можно восстановить старую кампанию с ходом на месте будущей лозы', () => {
+  const daily = { ...beforeVines, savedCampaign: beforeVines.run, run: start(20261215) }
+  const save = readSave(JSON.stringify(daily))
+  assert.deepEqual(save, daily)
+  const old = save.savedCampaign
+  const cells = layoutForRun(old)
+  assert.ok(assist(old, cells, 'undo'))
+  assert.ok(pick(old, cells, 32))
+  assert.deepEqual(old.board, beforeVines.run.board)
+  const modern = start(15)
+  assert.equal(pick(modern, layoutForRun(modern), 32), null)
+  // Преграды современных партий проверяются и при восстановлении последнего хода.
+  const impossible = structuredClone(beforeVines)
+  impossible.run.bouquet = false
+  assert.equal(readSave(impossible), null)
 })

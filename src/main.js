@@ -1,5 +1,7 @@
+import { boutique } from './boutique.js'
 import './style.css'
 import {
+  blooms,
   assist,
   pick,
   LEVELS,
@@ -10,7 +12,7 @@ import {
   traits,
   complete,
   fruitNames,
-  layout,
+  layoutForRun,
   remaining,
   costs,
   start,
@@ -160,6 +162,18 @@ function hint(r, found) {
   else if (r.level === 1 && !save.stars.length && found === 1 && !r.tray.length) {
     tips.textContent = 'Теперь очистите всё поле'
     tipTimer = setTimeout(() => (tips.textContent = ''), 2500)
+  } else if (
+    traits(r.level).bloom &&
+    !r.mixes &&
+    blooms(r, cells).left &&
+    !r.delivered &&
+    r.target === undefined
+  ) {
+    const { left, limit } = blooms(r, cells)
+    tips.textContent =
+      found < limit && !daily() && !save.flowers?.includes(r.level)
+        ? 'Цветки до ' + limit + '-й тройки · осталось ' + left
+        : 'Соберите цветки · осталось ' + left
   } else if (r.target !== undefined && !save.stars[r.level - 1] && found < 5 && !r.delivered) {
     const left = 5 - found
     tips.innerHTML =
@@ -190,6 +204,7 @@ function update(animate = false) {
   $('progress').style.width = (100 * found) / needed + '%'
   $('sound').innerHTML = icon(save.sound ? 'sound' : 'muted')
   $('sound').setAttribute('aria-pressed', String(save.sound))
+  document.body.classList.toggle('fireflies', !!sdk.effect && !save.hideEffect)
   climate(r.level)
   hint(r, found)
   $('tray').className = sdk.golden ? 'gold' : ''
@@ -231,9 +246,15 @@ function commit(animate = false) {
 }
 function select(id, rect) {
   if (busy || modal.open || pauses.size) return
+  const hadBouquet = save.run.bouquet
   const wasDelivered = save.run.delivered
   const move = pick(save.run, cells, id, capacity())
   if (!move) return
+  if (cells[id].bud && !save.run.mixes) {
+    sparkle(rect.left + rect.width / 2, rect.top + rect.height / 2, 6)
+    if (!hadBouquet && save.run.bouquet) toast('Букет собран!')
+    else if (!blooms(save.run, cells).left) toast('Все цветки собраны')
+  }
   if (move.matched && !reduced()) {
     $('score').animate([{ scale: '1' }, { scale: '1.22' }, { scale: '1' }], { duration: 280 })
   }
@@ -263,7 +284,7 @@ function use(k) {
 }
 function enter(run) {
   save.run = run
-  cells = layout(run.level)
+  cells = layoutForRun(run)
   persist(true)
   update(true)
   hide()
@@ -346,7 +367,7 @@ async function login() {
           Object.assign(save, guest)
           persist(true)
         }
-        cells = layout(save.run.level)
+        cells = layoutForRun(save.run)
         update(true)
         result = account.existing ? 'Загружен прогресс Яндекс ID' : 'Вход выполнен'
       }
@@ -432,6 +453,7 @@ function settings() {
             '<p>Три одинаковых плода исчезают из лотка. Очистите поле, пока в лотке есть место.</p>' +
             '<p>За победу без помощников вы получите три звезды. За один или два бонуса останутся две звезды, дальше — одна.</p>' +
             '<p>Ключ открывает замки. Собирайте тройки, чтобы растопить лёд. Перемешивание снимает обе преграды.</p>' +
+            '<p>С четвёртого уровня ищите цветки. Соберите все до указанной тройки и победите, чтобы получить дополнительную отмену один раз за уровень. Цветки открывают лозу даже после срока. Перемешивание снимает лозу.</p>' +
             '<p>Заказ кота даёт 15 монет при первой победе. Соберите нужную тройку в числе первых пяти.</p>' +
             '<p>Каждая новая звезда приносит 10 монет. Каждые пять уровней — бонус. За главу вы получите наклейку.</p>' +
             action('back', 'Понятно'),
@@ -491,6 +513,7 @@ function map(page = chapter(daily() ? save.savedCampaign?.level || 1 : save.run.
       n +
       '" class="level ' +
       (n === unlocked ? 'green' : '') +
+      (save.flowers?.includes(n) ? ' contract' : '') +
       '">' +
       label +
       '</button>'
@@ -504,7 +527,11 @@ function map(page = chapter(daily() ? save.savedCampaign?.level || 1 : save.run.
       : 'Наклейка получена'
   show(
     'Мой сад',
-    '<div class="grove">' +
+    '<p class="small">Букеты · ' +
+      (save.flowers?.length || 0) +
+      ' из ' +
+      Array.from({ length: LEVELS }, (_, i) => traits(i + 1).bloom).filter(Boolean).length +
+      '</p><div class="grove">' +
       seasons[Math.floor(page / 3)] +
       ' · ' +
       (page + 1) +
@@ -553,6 +580,7 @@ function victory(result) {
       stars(result.stars) +
       '</div>' +
       reward +
+      (result.bouquet ? '<p>Букет в коллекции · +1 отмена</p>' : '') +
       (result.tip ? '<p class="small">В том числе 15 монет за заказ</p>' : '') +
       (result.gift && !daily() && save.run.level % 45 === 0 && !last
         ? '<p>Новый фон · ' + seasons[season(save.run.level + 1)] + '</p>'
@@ -624,14 +652,26 @@ function shop(message = '') {
         return 'Получено 40 монет'
       })
   }
+  const cabinet = boutique({
+    sdk,
+    save,
+    actions: handlers,
+    button: action,
+    run: external,
+    redraw: () => {
+      update()
+      shop()
+    },
+    store: persist,
+  })
   if (sdk.golden) html += '<p>Золотой лоток активен</p>'
   else if (sdk.product) {
     html +=
       '<p class="small">Золотой лоток навсегда добавит восьмое место и уберёт предложение рекламы.</p>' +
       action('gold', 'Золотой лоток · <span id="price"></span>', 'violet')
-    handlers.gold = () =>
-      external(async () => ((await sdk.buy()) ? 'Золотой лоток активен' : 'Покупка не завершена'))
+    handlers.gold = cabinet.primary
   }
+  html += cabinet.html
   show(
     'Магазин',
     html +
@@ -641,16 +681,7 @@ function shop(message = '') {
       action('back', 'К игре'),
     { ...handlers, back: hide }
   )
-  if ($('price')) {
-    $('price').textContent = sdk.product.price
-    const src = sdk.product.getPriceCurrencyImage?.('small')
-    if (src) {
-      const img = new Image()
-      img.alt = ''
-      img.src = src
-      $('price').append(img)
-    }
-  }
+  cabinet.fill()
 }
 async function external(fn) {
   pause('external', true)
@@ -672,14 +703,16 @@ async function boot() {
   ;({ state: save, persist, dispose } = storage(sdk))
   draw = createBoard($('stage'), select, (mark) =>
     toast(
-      mark === 'lock'
-        ? 'Нужна плитка с ключом'
-        : mark === 'ice'
-          ? 'Собирайте тройки, чтобы растопить лёд'
-          : 'Сначала снимите плитки сверху'
+      mark === 'vine'
+        ? 'Сначала соберите все плитки с цветками'
+        : mark === 'lock'
+          ? 'Нужна плитка с ключом'
+          : mark === 'ice'
+            ? 'Собирайте тройки, чтобы растопить лёд'
+            : 'Сначала снимите плитки сверху'
     )
   )
-  cells = layout(save.run.level)
+  cells = layoutForRun(save.run)
   $('sound').onclick = () => {
     save.sound = !save.sound
     if (save.sound) unlock()
@@ -712,6 +745,7 @@ async function boot() {
   if (finished() || full()) hide()
   sdk.ready()
   pause('loading', false)
+  if (sdk.web && location.hash === '#store') shop('Проверьте статус покупки')
 }
 boot().catch((error) => {
   console.error(error)

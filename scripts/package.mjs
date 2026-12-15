@@ -15,10 +15,10 @@ const licenses = await Promise.all(
   )
 )
 await mkdir('release', { recursive: true })
-for (const mode of ['production', 'yandex', 'yandex-ads', 'vk', 'offline']) {
+for (const mode of ['production', 'yandex', 'yandex-ads', 'vk', 'vk-paid', 'site', 'offline']) {
   const dir = 'dist/' + (mode === 'production' ? 'web' : mode)
   await build({ mode, build: { outDir: dir, emptyOutDir: true }, logLevel: 'warn' })
-  const notice = licenses.slice(0, mode === 'vk' ? 4 : 2).join('\n\n')
+  const notice = licenses.slice(0, mode.startsWith('vk') ? 4 : 2).join('\n\n')
   if (mode === 'offline') {
     const favicon = 'data:image/svg+xml;base64,' + (await readFile('src/art/paw.svg')).toString('base64')
     const html = (await readFile(dir + '/index.html', 'utf8')).replace(
