@@ -1521,3 +1521,48 @@ body.fireflies #tray {
 .targets button.suggested:focus-visible {
   outline-color: #fff;
 }
+
+.audio-options {
+  margin: 0.7em 0 0;
+  padding: 0.15em 0.5em 0.5em;
+  border: 1px solid #dab278;
+  border-radius: 0.8em;
+  background: #fff3d4;
+}
+.audio-options legend {
+  padding: 0 0.4em;
+  font-size: 0.9em;
+}
+.audio-options > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4em;
+}
+.audio-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.18em 0.4em;
+  min-height: 44px;
+  padding: 0.3em 0.25em;
+  border: 1px solid #c59b61;
+  border-radius: 0.66em;
+  background: #fffae5;
+  color: #68381e;
+}
+.audio-switch b {
+  padding: 0.24em 0.42em;
+  border-radius: 0.6em;
+  color: #684728;
+  background: #ead4a6;
+  font-size: 0.8em;
+}
+.audio-switch[aria-checked='true'] b {
+  color: #32541e;
+  background: #dcecb0;
+}
+.audio-options > small {
+  display: block;
+  margin-top: 0.26em;
+}

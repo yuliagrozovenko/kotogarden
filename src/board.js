@@ -239,6 +239,14 @@ function flat(canvas, faces) {
   }
 }
 
+// Состояние площадки меняется на нескольких плитках, а не на всём поле.
+// Не инвалидируем доступное имя и фокус уже актуальных кнопок.
+function tileAttribute(button, name, value) {
+  if (button.getAttribute(name) === value) return
+  if (value === null) button.removeAttribute(name)
+  else button.setAttribute(name, value)
+}
+
 export function createBoard(stage, onPick, onBlocked) {
   const canvas = stage.querySelector('canvas')
   const targets = stage.querySelector('.targets')
@@ -249,7 +257,8 @@ export function createBoard(stage, onPick, onBlocked) {
   let items = [],
     frame,
     hover = -1,
-    clueTimer
+    clueTimer,
+    clueButtons = []
   let cells = [],
     buttons = [],
     assists = new Map(),
@@ -292,20 +301,21 @@ export function createBoard(stage, onPick, onBlocked) {
   new ResizeObserver(refresh).observe(stage)
   function clearClues() {
     clearTimeout(clueTimer)
-    for (const button of buttons) button.classList.remove('clue')
+    for (const button of clueButtons) button.classList.remove('clue')
+    clueButtons = []
   }
   function showClues(ids) {
     clearClues()
     if (!ids?.length) return
-    for (const id of ids) buttons[id].classList.add('clue')
+    clueButtons = ids.map((id) => buttons[id])
+    for (const button of clueButtons) button.classList.add('clue')
     clueTimer = setTimeout(clearClues, 1750)
   }
   function describe(id) {
     const button = buttons[id]
     const description = new Set(assists.get(id)?.descriptions)
     if (suggested.has(id)) description.add('Плитка из подсказки тройки')
-    if (description.size) button.setAttribute('aria-description', [...description].join('. '))
-    else button.removeAttribute('aria-description')
+    tileAttribute(button, 'aria-description', description.size ? [...description].join('. ') : null)
   }
   function markSuggestions(ids) {
     const changed = new Set([...suggested, ...ids])
@@ -385,7 +395,7 @@ export function createBoard(stage, onPick, onBlocked) {
     cells.forEach((c, id) => {
       const f = run.board[id],
         btn = buttons[id]
-      btn.hidden = f < 0
+      if (btn.hidden !== f < 0) btn.hidden = f < 0
       const obstruction = obstructions[id]
       const open = !obstruction
       if (!open) cancelReveal(btn)
@@ -444,14 +454,15 @@ export function createBoard(stage, onPick, onBlocked) {
         seal: 'Печать №' + seal + ' · ',
         drop: 'Капля №' + seal + ' · ',
       }
-      btn.setAttribute(
+      tileAttribute(
+        btn,
         'aria-label',
         mark === 'leaves'
           ? 'Под листьями'
           : (prefix[mark] || (open && c.bud && !run.mixes ? 'Цветок · ' : '')) + fruitNames[f]
       )
-      btn.setAttribute('aria-disabled', String(!open))
-      btn.tabIndex = open ? 0 : -1
+      tileAttribute(btn, 'aria-disabled', String(!open))
+      tileAttribute(btn, 'tabindex', open ? '0' : '-1')
       if (!open) suggested.delete(id)
       btn.classList.toggle('suggested', suggested.has(id))
       describe(id)

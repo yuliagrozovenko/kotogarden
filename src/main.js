@@ -65,7 +65,7 @@ function sync() {
     sdk.gameplay(active)
     playing = active
   }
-  audioState(save, pauses.size > 0)
+  audioState(save, pauses.size > 0, active)
   $('game').inert = !!pauses.size
   modal.inert = !!pauses.size
 }
@@ -83,9 +83,30 @@ motionPreference.addEventListener('change', () => {
 })
 document.addEventListener('visibilitychange', () => pause('visibility', document.hidden))
 document.addEventListener('contextmenu', (e) => e.preventDefault())
-document.addEventListener('pointerdown', () => {
-  if (save?.sound && !pauses.size) unlock()
-})
+function soundGesture(e) {
+  if (e.isTrusted && save?.sound && !pauses.size) unlock()
+}
+document.addEventListener(
+  'pointerdown',
+  (e) => {
+    if (e.pointerType === 'mouse') soundGesture(e)
+  },
+  true
+)
+document.addEventListener(
+  'pointerup',
+  (e) => {
+    if (e.pointerType !== 'mouse') soundGesture(e)
+  },
+  true
+)
+document.addEventListener(
+  'keydown',
+  (e) => {
+    if (!e.repeat && (e.key === 'Enter' || e.key === ' ' || e.code === 'KeyM')) soundGesture(e)
+  },
+  true
+)
 
 function toast(message) {
   clearTimeout(toastTimer)
@@ -341,10 +362,12 @@ function select(id, rect) {
   if (move.matched && !reduced()) {
     $('score').animate([{ scale: '1' }, { scale: '1.22' }, { scale: '1' }], { duration: 280 })
   }
-  play(move.matched ? 'match' : 'tap')
-  if (!wasDelivered && save.run.delivered && !save.stars[save.run.level - 1])
-    toast('Заказ собран · +15 за победу')
-  if (cells[id].key && !save.run.mixes) toast('Замки открыты')
+  const order = !wasDelivered && save.run.delivered && !save.stars[save.run.level - 1]
+  const flower = !hadBouquet && save.run.bouquet
+  const key = cells[id].key && !save.run.mixes
+  play(order ? 'order' : flower ? 'flower' : key ? 'key' : move.matched ? 'match' : 'tile')
+  if (order) toast('Заказ собран · +15 за победу')
+  else if (key) toast('Замки открыты')
   fly(rect, move)
   commit()
   if (cells[id].bud && !save.run.mixes) gatherFlower(rect)
@@ -517,6 +540,37 @@ function themes() {
   )
 }
 
+function audioOptions() {
+  const button = (id, label, on) =>
+    '<button class="audio-switch" data-act="' +
+    id +
+    '" role="switch" aria-checked="' +
+    on +
+    '" aria-label="' +
+    label +
+    '"><span>' +
+    label +
+    '</span><b>' +
+    (on ? 'Вкл' : 'Выкл') +
+    '</b></button>'
+  return (
+    '<fieldset class="audio-options"><legend>Звук сада</legend><div>' +
+    button('music', 'Музыка', save.music) +
+    button('effects', 'Эффекты', save.effects !== false) +
+    '</div>' +
+    (save.sound ? '' : '<small>Общий звук выключен.</small>') +
+    '</fieldset>'
+  )
+}
+
+function changeAudio(type) {
+  save[type] = type === 'effects' ? save.effects === false : !save.music
+  persist()
+  sync()
+  settings()
+  modal.querySelector('[data-act="' + type + '"]')?.focus({ preventScroll: true })
+}
+
 function settings() {
   show(
     'Котосад',
@@ -525,7 +579,7 @@ function settings() {
       action('restart', 'Начать заново', 'blue') +
       action('levels', 'Мой сад', 'blue') +
       action('theme', 'Времена года', 'blue') +
-      action('music', 'Музыка ' + (save.music ? 'включена' : 'выключена'), 'violet') +
+      audioOptions() +
       action('rules', 'Как играть', 'violet'),
     {
       login,
@@ -533,13 +587,8 @@ function settings() {
       resume: hide,
       restart: () => confirmRestart(save.run.level),
       levels: () => map(),
-      music: () => {
-        save.music = !save.music
-        if (save.music) save.sound = true
-        persist()
-        update()
-        settings()
-      },
+      music: () => changeAudio('music'),
+      effects: () => changeAudio('effects'),
       rules: () =>
         show(
           'Как играть',
@@ -1033,13 +1082,14 @@ async function boot() {
     return blockers(save.run, cells, id, mark)
   })
   cells = layoutForRun(save.run)
-  $('sound').onclick = () => {
+  function toggleSound(event) {
     save.sound = !save.sound
-    if (save.sound) unlock()
     persist()
     update()
+    soundGesture(event)
     play()
   }
+  $('sound').onclick = toggleSound
   $('settings').onclick = () => {
     play()
     settings()
@@ -1060,7 +1110,7 @@ async function boot() {
   window.addEventListener('keydown', (e) => {
     if (modal.open || busy || e.repeat || pauses.size) return
     if (e.key === 'Escape') settings()
-    if (e.key === 'm') $('sound').click()
+    if (e.key === 'm' || e.code === 'KeyM') toggleSound(e)
   })
   $('game').hidden = false
   $('loading').hidden = true

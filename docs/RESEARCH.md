@@ -40,3 +40,10 @@
 В [Candy Crush Saga](https://candycrush.zendesk.com/hc/en-us/articles/360000754897-Which-game-modes-will-I-find) цели доступны до игры и в самой партии; [описания препятствий](https://candycrush.zendesk.com/hc/en-us/articles/360000754717-Which-Blockers-can-I-find-in-the-game) объясняют условие снятия. [Royal Match](https://dreamgames.helpshift.com/hc/en/3-royal-match/faq/3-how-do-i-play-royal-match/) показывает текущие цели рядом с полем. В «Котосаде» взяли принцип, но не чужой дизайн и правила: основная и дополнительные цели разделены, показаны только преграды текущей раскладки.
 
 Справка [Candy Crush о доступности](https://candycrush.zendesk.com/hc/en-us/articles/40466895531805-Play-Your-Way-The-Accessibility-settings-menu-in-the-game) описывает подсказки, которые можно выключить. В «Котосаде» подсказка открывается только по запросу игрока, не делает ход и не раскрывает закрытые плитки. Если для совпадения не хватает открытых плиток или места, подсказка не обещает готовую тройку.
+
+
+## Звук и отзывчивость поля
+
+В [справке King по доступности](https://candycrush.zendesk.com/hc/en-us/articles/40466895531805-Play-Your-Way-The-Accessibility-settings-menu-in-the-game) настройки звука сгруппированы отдельно. В «Котосаде» общий звук сохраняется как независимый переключатель, а музыку сада и короткие звуки можно выбирать по отдельности. Темы, мелодия, тембры и правила игры самостоятельные.
+
+По [рекомендациям MDN для игровых звуков](https://developer.mozilla.org/en-US/docs/Games/Techniques/Audio_for_Web_Games) звуковой контекст создаётся по жесту, не при загрузке. [Советы MDN по Canvas](https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API/Tutorial/Optimizing_canvas) предлагают не делать заново неизменившуюся работу. Здесь рисунок поля оставили прежним, а кнопки над Canvas получили только изменившиеся свойства.
