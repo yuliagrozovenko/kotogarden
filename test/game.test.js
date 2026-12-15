@@ -6,6 +6,8 @@ import {
   LEGACY_LEVELS,
   chapterFirst,
   chapterLast,
+  chapterBouquets,
+  canPlace,
   gardens,
   bouquetTrail,
   traits,
@@ -32,6 +34,57 @@ function solve(r, cells) {
   }
   assert.equal(remaining(r), 0)
 }
+test('Букет дают один раз за каждую из 34 глав, независимо от заказа и цветов на поле', () => {
+  const save = fresh()
+  for (const [page] of gardens.entries()) {
+    const level = chapterLast(page)
+    save.stars = Array(level - 1).fill(1)
+    assert.equal(chapterBouquets(save), page)
+    save.run = start(level)
+    const cells = layout(level)
+    assert.ok(assist(save.run, cells, 'shuffle'))
+    solve(save.run, cells)
+    assert.ok(complete(save))
+    assert.equal(chapterBouquets(save), page + 1)
+    assert.equal(complete(save).coins, 0)
+    assert.equal(chapterBouquets(save), page + 1)
+  }
+  assert.equal(save.flowers, undefined)
+  assert.equal(chapterBouquets(save), 34)
+  for (const n of [1, 20261215]) {
+    const other = fresh()
+    other.run = start(n)
+    solve(other.run, layout(n))
+    assert.ok(complete(other))
+    assert.equal(chapterBouquets(other), 0)
+  }
+})
+test('Старое сохранение, любой порядок украшений, лимит мест и повреждённый декор', () => {
+  const legacy = { ...fresh(), stars: Array(15).fill(1), flowers: [5], music: true, hideEffect: true }
+  assert.deepEqual(readSave(JSON.stringify(legacy)), legacy)
+  for (const id of ['l', 'b', 'f']) {
+    assert.equal(canPlace(fresh(), id), false)
+    assert.equal(canPlace(legacy, id), true)
+    for (const other of ['l', 'b', 'f']) {
+      assert.equal(canPlace({ ...legacy, glade: id }, other), false)
+      assert.equal(canPlace({ ...legacy, glade: id, stars: Array(30).fill(1) }, other), other !== id)
+    }
+  }
+  for (const id of ['', '__proto__', 'll', false, ['l']]) assert.equal(canPlace(legacy, id), false)
+  for (const [glade, valid] of [
+    ['bfl', 'b'],
+    ['ll', 'l'],
+    ['?f', 'f'],
+    ['invalid', ''],
+    [null, ''],
+    [{}, ''],
+  ])
+    assert.deepEqual(readSave({ ...legacy, glade }), { ...legacy, glade: valid })
+  const dense = { ...legacy, stars: Array(45).fill(2), glade: 'fbl' }
+  assert.deepEqual(readSave(JSON.stringify(dense)), dense)
+  assert.equal(readSave({ ...dense, stars: [0] }), null)
+})
+
 test('Все уровни и 365 ежедневных задач решаются без бонусов', () => {
   const levels = Array.from({ length: LEVELS }, (_, i) => i + 1)
   for (let d = 1; d <= 365; d++) {

@@ -1026,7 +1026,8 @@ dialog h1 {
   gap: 4px;
 }
 .album .chapter-pin {
-  width: 8%;
+  /* Даже при 12 значках оставляем место для 11 промежутков по 4px. */
+  width: calc((100% - 44px) / 12);
 }
 .album .chapter-pin.current {
   outline: 2px solid #894a16;
@@ -1565,4 +1566,185 @@ body.fireflies #tray {
 .audio-options > small {
   display: block;
   margin-top: 0.26em;
+}
+
+/* Ссылка на поляну делит строку с подарком, не отодвигая задания вниз. */
+.chapter-awards {
+  font-size: 0.88em;
+  gap: 5px;
+}
+.chapter-awards i {
+  flex: none;
+}
+@media (max-height: 640px) {
+  dialog:has(.chapter-awards) {
+    padding-top: 14px;
+  }
+}
+.glade-launch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 36px;
+  padding: 3px 8px;
+  border-radius: 20px;
+  background: #ffe2aa;
+  box-shadow: inset 0 0 0 1.5px #bf7638;
+}
+.glade-launch svg {
+  width: 1.4em;
+  height: 1.4em;
+  color: #d34b60;
+}
+.glade-count {
+  color: #854618;
+  font-size: 0.95em;
+}
+.glade-scene {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: hidden;
+  border-radius: 1.2em;
+  border: 3px solid #974717;
+  background: #ffcd8b;
+  box-shadow: 0 3px #fffced;
+}
+.glade-cat,
+.glade-bird,
+.glade-light {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.glade-scene:not(.seated) .glade-cat {
+  transform: translateY(19px);
+}
+.glade-note {
+  display: grid;
+  place-items: center;
+  min-height: 2.6em;
+  margin: 0.55em 0;
+  font-size: 0.92em;
+}
+.glade-options {
+  display: grid;
+  container: glade-picks / inline-size;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.glade-options button {
+  position: relative;
+  padding: 6px 1px;
+  border-radius: 16px;
+  border: 2px solid #c37c2e;
+  background: linear-gradient(#fffbe2, #ffdc7f);
+  box-shadow:
+    inset 0 -3px #df932e,
+    0 2px #994e28;
+  font-size: clamp(13px, 5.25cqw, 16px);
+}
+.glade-options svg {
+  width: 74%;
+  height: 3.2em;
+  margin: 0 auto 0.24em;
+}
+.glade-options .installed {
+  border-color: #537739;
+  background: linear-gradient(#f6fdb8, #c7e478);
+  box-shadow:
+    inset 0 -3px #96be43,
+    0 2px #456c33;
+}
+.glade-options .installed::after {
+  content: '✓';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 1.2em;
+  line-height: 1.2;
+  border-radius: 50%;
+  color: white;
+  background: #377443;
+}
+.glade-options button:disabled {
+  filter: saturate(0.35);
+  box-shadow: none;
+}
+@media (min-width: 500px) and (max-height: 470px) {
+  dialog:has(.glade-content) {
+    width: min(660px, (100vw - var(--safe-left) - var(--safe-right)) * 0.96);
+    padding: 12px 14px;
+    container: glade-frame / inline-size;
+  }
+  dialog:has(.glade-content) h1 {
+    margin: 0 0 4px;
+    font-size: 1.28em;
+  }
+  .glade-content {
+    display: grid;
+    grid-template-columns: 44% 1fr;
+    column-gap: 12px;
+    align-items: center;
+  }
+  .glade-content p {
+    margin: 0.25em 0;
+  }
+  .glade-scene {
+    grid-area: 1/1/4/2;
+  }
+  .glade-options button {
+    font-size: 13px;
+  }
+  .glade-options svg {
+    height: 2em;
+  }
+  .glade-content .action {
+    grid-column: 1/-1;
+    margin-top: 8px;
+    min-height: 38px;
+    font-size: 1em;
+  }
+  @container glade-frame (max-width:460px) {
+    .glade-count {
+      grid-area: 1/1;
+    }
+    .glade-scene {
+      grid-area: 2/1;
+    }
+    .glade-note {
+      grid-area: 1/2;
+    }
+    .glade-options {
+      grid-area: 2/2/4/3;
+    }
+    .glade-content .action {
+      grid-area: 3/1;
+      font-size: 0.89em;
+      padding: 4px;
+    }
+  }
+}
+/* Не ужимаем подписи до нечитаемого размера при больших отступах площадки. */
+@container glade-picks (max-width:245px) {
+  .glade-options button {
+    display: flex;
+    align-items: center;
+    grid-column: 1/-1;
+    height: 40px;
+    padding: 2px 6px;
+    gap: 6px;
+    font-size: 14px;
+  }
+  .glade-options svg {
+    flex: none;
+    margin: 0;
+    width: 25%;
+    height: 2em;
+  }
+  .glade-options .installed::after {
+    top: 50%;
+    transform: translateY(-50%);
+    right: 6px;
+  }
 }

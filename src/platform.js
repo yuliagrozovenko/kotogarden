@@ -270,6 +270,7 @@ function retainsProgress(remote, local) {
     remote.stars.length >= local.stars.length &&
     local.stars.every((stars, i) => remote.stars[i] >= stars) &&
     (local.flowers ?? []).every((n) => bouquets.has(n)) &&
+    [...(local.glade ?? '')].every((id) => remote.glade?.includes(id)) &&
     remote.daily >= local.daily &&
     remote.coins >= local.coins &&
     Object.keys(local.boosters).every((name) => remote.boosters[name] >= local.boosters[name]) &&
@@ -400,14 +401,20 @@ export function storage(platform) {
     timer = setTimeout(flush, 1700 * 2 ** retries)
   }
   function persist(immediate = false) {
-    if (disposed || platform.progressUnavailable || platform.conflict || platform.uncertain) return
+    if (disposed || platform.progressUnavailable || platform.conflict || platform.uncertain) return false
+    const savedTime = state.updated
     state.updated = Math.max(state.updated + 1, Date.now())
-    cache()
-    if (!write || platform.conflict) return
+    const cached = cache()
+    if (!write || platform.conflict) {
+      if (!cached) state.updated = savedTime
+      return cached && 'cached'
+    }
     pending = structuredClone(state)
     retries = 0
     if (immediate) flush()
     else schedule()
+    // Постановка в очередь не подтверждает, что запись уже принята облаком.
+    return cached ? 'cached' : 'queued'
   }
   if (platform.withdraw) {
     platform.transfer = async () => {

@@ -1,6 +1,7 @@
 import { featureNames } from './campaign.js'
 import { levelPlan, openTriple, terrainGuide } from './goals.js'
 import { boutique } from './boutique.js'
+import { gladePanel, paintGlade, playGlade } from './glade.js'
 import './style.css'
 import {
   blooms,
@@ -12,6 +13,9 @@ import {
   LEGACY_LEVELS,
   isExpansion,
   chapter,
+  chapterBouquets,
+  canPlace,
+  decorations,
   chapterFirst,
   chapterLast,
   season,
@@ -79,6 +83,8 @@ motionPreference.addEventListener('change', () => {
   // CSS снимает свои эффекты по media query, но не Web Animations API.
   for (const id of ['score', 'effects'])
     for (const animation of $(id).getAnimations({ subtree: true })) animation.cancel()
+  for (const animation of modal.querySelector('.glade-scene')?.getAnimations({ subtree: true }) ?? [])
+    animation.cancel()
   $('effects').replaceChildren()
 })
 document.addEventListener('visibilitychange', () => pause('visibility', document.hidden))
@@ -327,6 +333,7 @@ function update(animate = false) {
   sync()
 }
 function commit(animate = false) {
+  const before = chapterBouquets(save)
   const result = finished() ? complete(save) : null
   persist(!!result)
   update(animate)
@@ -337,7 +344,7 @@ function commit(animate = false) {
         busy = false
         if (result) {
           play('win')
-          victory(result)
+          victory(result, chapterBouquets(save) > before)
         } else {
           play('full')
           failure()
@@ -747,6 +754,49 @@ function showGoals(preview = null, page = preview?.page) {
   title.focus({ preventScroll: true })
 }
 
+function glade(back, backLabel) {
+  const leave = () => {
+    back()
+    modal.querySelector('[data-act="glade"]').focus()
+  }
+  const locked = () => !!(sdk.progressUnavailable || sdk.conflict || sdk.uncertain)
+  const handlers = { back: leave }
+  for (const id of Object.keys(decorations)) {
+    handlers['place-' + id] = () => {
+      if (!save.glade?.includes(id)) {
+        if (locked() || !canPlace(save, id)) return paintGlade(modal, save, locked())
+        const previous = save.glade
+        save.glade = (previous ?? '') + id
+        const status = persist(true)
+        if (!status) {
+          if (previous === undefined) delete save.glade
+          else save.glade = previous
+          return paintGlade(modal, save, true)
+        }
+        paintGlade(modal, save, false)
+        if (status === 'queued')
+          modal.querySelector('.glade-note').textContent =
+            'Локальная копия недоступна. Запись на платформе пока не подтверждена.'
+      }
+      if (!reduced()) playGlade(modal, id)
+    }
+  }
+  show(
+    'Поляна кота',
+    '<div class="glade-content">' + gladePanel(save) + action('back', backLabel) + '</div>',
+    handlers,
+    false
+  )
+  paintGlade(modal, save, locked())
+  modal.oncancel = (e) => {
+    e.preventDefault()
+    leave()
+  }
+  const title = $('modal-title')
+  title.tabIndex = -1
+  title.focus({ preventScroll: true })
+}
+
 const trailLabel = (level) => 'За букетом · уровень ' + level
 const chapterGroups = [0, 12, 23, gardens.length]
 const bouquetCount = Array.from({ length: LEVELS }, (_, i) => traits(i + 1).bloom).filter(Boolean).length
@@ -766,6 +816,7 @@ function map(page = chapter(daily() ? save.savedCampaign?.level || 1 : save.run.
   const handlers = {
     prev: () => map((page + gardens.length - 1) % gardens.length),
     next: () => map((page + 1) % gardens.length),
+    glade: () => glade(() => map(page), 'Назад к карте'),
     daily: () => (daily() ? go(save.savedCampaign?.level || unlocked) : go(today())),
   }
   if (trail.next) handlers.trail = () => visit(trail.next)
@@ -889,7 +940,7 @@ function map(page = chapter(daily() ? save.savedCampaign?.level || 1 : save.run.
       (terrain.feature ? '<p class="small chapter-feature">' + featureNames[terrain.feature] + '</p>' : '') +
       '<div class="lvls">' +
       levels +
-      '</div><div class="chapter-art"><i>' +
+      '</div><div class="chapter-art chapter-awards"><i>' +
       fruitIcon(stickers[page]) +
       '</i><div>' +
       progress +
@@ -897,7 +948,9 @@ function map(page = chapter(daily() ? save.savedCampaign?.level || 1 : save.run.
       size +
       ' · ' +
       next +
-      '</div></div>' +
+      '</div><button class="glade-launch" data-act="glade">' +
+      icon('flower') +
+      'Поляна</button></div>' +
       (trail.next ? action('trail', trailLabel(trail.next), 'blue') : '') +
       action(
         'daily',
@@ -916,7 +969,8 @@ function stars(n) {
     .map((i) => '<span class="' + (i > n ? 'off' : '') + '">' + icon('star') + '</span>')
     .join('')
 }
-function victory(result) {
+function victory(result, newBouquet = false) {
+  const chapterEnd = !daily() && save.run.level === chapterLast(chapter(save.run.level))
   const last = save.run.level === LEVELS
   const trail = daily() ? null : bouquetTrail(save, chapter(save.run.level))
   const missing = trail?.next
@@ -947,10 +1001,12 @@ function victory(result) {
           '</div>'
         : '') +
       action('next', follows ? trailLabel(missing) : label) +
+      (chapterEnd ? action('glade', newBouquet ? 'Букет главы · На поляну' : 'Поляна кота', 'blue') : '') +
       (missing && !follows && !retry ? action('trail', trailLabel(missing), 'blue') : '') +
       action('replay', retry ? 'Ещё раз за букетом' : 'Сыграть ещё', 'blue'),
     {
       next: () => (daily() ? go(save.savedCampaign?.level || 1) : last ? map() : go(save.run.level + 1)),
+      glade: () => glade(() => victory(result, newBouquet), 'К итогам уровня'),
       trail: () => go(missing),
       replay: () => go(save.run.level),
     },

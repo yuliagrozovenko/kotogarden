@@ -37,6 +37,21 @@ export const chapter = (level) => Math.floor((level - 1) / CHAPTER)
 export const isExpansion = (level) => level > LEGACY_LEVELS && level <= LEVELS
 export const chapterFirst = (page) => page * CHAPTER + 1
 export const chapterLast = (page) => Math.min((page + 1) * CHAPTER, LEVELS)
+
+// Букет главы не связан с дополнительными цветками на плитках. Полная
+// последняя глава короче остальных; старым профилям пересчёт не нужен.
+export const chapterBouquets = (save) =>
+  save.stars.length === LEVELS ? gardens.length : chapter(save.stars.length + 1)
+export const decorations = { l: 'Фонарь', f: 'Кормушка', b: 'Скамейка' }
+export function canPlace(save, id) {
+  const placed = save.glade ?? ''
+  return (
+    typeof id === 'string' &&
+    Object.hasOwn(decorations, id) &&
+    !placed.includes(id) &&
+    placed.length < chapterBouquets(save)
+  )
+}
 export const season = (level) =>
   level > LEVELS
     ? level % 4
@@ -559,6 +574,14 @@ export function readSave(raw) {
       (s.savedCampaign && (!validRun(s.savedCampaign, unlocked) || s.savedCampaign.level > LEVELS))
     )
       return null
+    // Устаревший или повреждённый декор не должен испортить всю партию.
+    // Сохраняем только узнаваемые предметы в порядке их выбора.
+    if (s.glade !== undefined) {
+      let glade = ''
+      if (typeof s.glade === 'string' && s.glade.length <= Object.keys(decorations).length)
+        for (const id of s.glade) if (canPlace({ stars: s.stars, glade }, id)) glade += id
+      if (glade !== s.glade) return { ...s, glade }
+    }
     return s
   } catch {
     return null

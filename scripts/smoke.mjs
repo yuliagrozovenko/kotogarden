@@ -288,6 +288,182 @@ async function checkGoals() {
   await n.close()
 }
 
+async function checkGlade() {
+  const load = (p, key = 'browser') =>
+    p.evaluate((id) => JSON.parse(localStorage.getItem('kotogarden_v2:' + id)), key)
+  const fits = async (p) =>
+    assert.ok(
+      await p
+        .locator('#modal')
+        .evaluate((d) => d.scrollWidth === d.clientWidth && d.scrollHeight === d.clientHeight)
+    )
+  const seed = { ...fresh(), stars: Array(14).fill(2), run: start(15), flowers: [5] }
+  const cells = layout(15)
+  const route = deal(seed.run, cells)
+  for (const id of route.slice(0, -1)) assert.ok(pick(seed.run, cells, id))
+  const p = await open('web', { seed, flat: true, viewport: { width: 320, height: 568 } })
+  await p.emulateMedia({ reducedMotion: 'reduce' })
+  await p.tap('#map')
+  await fits(p)
+  await p.tap(act('glade'))
+  await fits(p)
+  assert.equal(await p.locator('.glade-options button:disabled').count(), 3)
+  assert.match(await p.textContent('.glade-note'), /уровень 15/)
+  await p.tap(act('back'))
+  await p.keyboard.press('Escape')
+  await p.locator(tiles).nth(route.at(-1)).tap()
+  await p.waitForSelector(act('glade'))
+  assert.match(await p.textContent(act('glade')), /Букет главы/)
+  const win = await load(p)
+  await p.tap(act('glade'))
+  assert.equal(await p.locator('.glade-flowers use').count(), 1)
+  await p.tap(act('place-f'))
+  const placed = await load(p)
+  assert.deepEqual(placed, { ...win, glade: 'f', updated: placed.updated })
+  assert.equal(await p.locator('.glade-options button:disabled').count(), 2)
+  assert.equal(await p.locator('.glade-bird').evaluate((el) => el.getAnimations().length), 0)
+  await p.tap(act('place-f'))
+  assert.deepEqual(await load(p), placed)
+  await p.keyboard.press('Escape')
+  assert.equal(await p.evaluate(() => document.activeElement.dataset.act), 'glade')
+  await p.tap(act('next'))
+  assert.equal(await p.textContent('#level'), 'Уровень 16')
+  await p.reload()
+  await p.tap('#map')
+  await p.tap(act('glade'))
+  assert.equal(await p.locator('.installed').getAttribute('data-act'), 'place-f')
+  assert.match(await p.textContent('.glade-note'), /уровень 30/)
+  await p.close()
+
+  const all = { ...fresh(), stars: Array(500).fill(3), run: start(500), theme: 2, hideEffect: true }
+  const d = await open('web', { seed: all })
+  await d.click('#map')
+  await d.click(act('daily'))
+  const day = await load(d)
+  assert.deepEqual(day.savedCampaign, all.run)
+  await d.click('#map')
+  await d.click(act('chapter-32'))
+  await d.locator(act('glade')).press('Enter')
+  assert.equal(await d.evaluate(() => document.activeElement.id), 'modal-title')
+  assert.equal(await d.locator('.glade-flowers use').count(), 34)
+  await fits(d)
+  // Смотрим Web Animations в том же событии, не завися от скорости машины.
+  for (const [id, target] of [
+    ['b', 'cat'],
+    ['f', 'bird'],
+    ['l', 'light'],
+  ]) {
+    const active = await d.locator(act('place-' + id)).evaluate((button, target) => {
+      button.click()
+      button.click()
+      return document
+        .querySelector('.glade-' + target)
+        .getAnimations()
+        .map((a) => a.effect.getTiming().duration)
+    }, target)
+    assert.equal(active.length, 1)
+    assert.ok(active[0] > 0 && active[0] <= 1000)
+  }
+  const saved = await load(d)
+  assert.deepEqual(saved, { ...day, glade: 'bfl', updated: saved.updated })
+  await d.emulateMedia({ reducedMotion: 'reduce' })
+  await d.waitForFunction(
+    () => !document.querySelector('.glade-scene').getAnimations({ subtree: true }).length
+  )
+  await d.screenshot({ path: 'release/screens/glade.png' })
+  await d.setViewportSize({ width: 568, height: 320 })
+  await fits(d)
+  await d.screenshot({ path: 'release/screens/glade-compact.png' })
+  for (const [width, height, inset] of [
+    [500, 320, 44],
+    [320, 568, 32],
+    [410, 896, 44],
+    [428, 926, 48],
+    [568, 320, 0],
+  ]) {
+    await d.setViewportSize({ width, height })
+    await d.evaluate((n) => {
+      for (const side of ['left', 'right'])
+        document.documentElement.style.setProperty('--inset-' + side, n + 'px')
+    }, inset)
+    await fits(d)
+    assert.ok(
+      await d
+        .locator('.glade-options button')
+        .evaluateAll((buttons) => buttons.every((button) => button.scrollWidth <= button.clientWidth))
+    )
+  }
+  await d.keyboard.press('Escape')
+  assert.equal(await d.locator('.chapter-pin.current').getAttribute('data-act'), 'chapter-32')
+  await d.tap(act('daily'))
+  assert.deepEqual((await load(d)).run, all.run)
+  await d.close()
+}
+
+async function checkGladeProfiles() {
+  const guest = { ...fresh(), stars: Array(15).fill(1), glade: 'b' }
+  const owner = { ...fresh(), stars: Array(30).fill(2), glade: 'f', sound: false, coins: 73 }
+  const p = await open('yandex-ads', { flat: true })
+  await p.evaluate((s) => localStorage.setItem('kotogarden_v2:ya_guest', JSON.stringify(s)), guest)
+  await p.reload()
+  await p.click('#map')
+  await p.click(act('glade'))
+  assert.equal(await p.locator('.installed').getAttribute('data-act'), 'place-b')
+  await p.click(act('back'))
+  await p.click(act('close'))
+  await p.evaluate((s) => {
+    window.account = { kotogarden_v2: s }
+  }, owner)
+  await p.click('#settings')
+  await p.click(act('login'))
+  await p.click('#map')
+  await p.click(act('glade'))
+  assert.equal(await p.locator('.installed').getAttribute('data-act'), 'place-f')
+  await p.locator(act('place-l')).press('Space')
+  await p.waitForFunction(() => window.saved?.glade === 'fl')
+  const updated = await p.evaluate(() => window.saved)
+  assert.deepEqual(updated, { ...owner, glade: 'fl', updated: updated.updated })
+  assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.getItem('kotogarden_v2:ya_guest'))), guest)
+  assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.getItem('kotogarden_v2:ya_123'))), updated)
+  await p.close()
+
+  for (const mode of ['offline', 'yandex-ads']) {
+    const q = await open(mode, { seed: owner, flat: true })
+    if (mode === 'yandex-ads') {
+      await q.evaluate((s) => {
+        localStorage.setItem('kotogarden_v2:ya_123', JSON.stringify(s))
+        localStorage.auth = 'true'
+      }, owner)
+      await q.reload()
+    }
+    await q.click('#map')
+    await q.click(act('glade'))
+    await q.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException('Full', 'QuotaExceededError')
+      }
+      Object.defineProperty(window, 'saved', {
+        set: () => {
+          throw new Error('SDK unavailable')
+        },
+      })
+    })
+    await q.click(act('place-b'))
+    if (mode === 'offline') {
+      assert.match(await q.textContent('.glade-note'), /Сохранение недоступно/)
+      assert.equal(await q.locator('.installed').getAttribute('data-act'), 'place-f')
+    } else {
+      assert.match(await q.textContent('.glade-note'), /не подтверждена/)
+      assert.deepEqual(
+        await q.evaluate(() => JSON.parse(localStorage.getItem('kotogarden_v2:ya_123'))),
+        owner
+      )
+    }
+    assert.deepEqual(await q.evaluate(() => JSON.parse(localStorage.getItem('kotogarden_v1:browser'))), owner)
+    await q.close()
+  }
+}
+
 async function checkBouquetTrail() {
   const seed = {
     ...fresh(),
@@ -484,6 +660,9 @@ try {
   console.log('Legacy 1.0: progress, undo and fresh bloom rules after restart OK')
   await checkGoals()
   console.log('Level goals: preview, safe hint, keyboard, touch and compact reduced motion OK')
+  await checkGlade()
+  await checkGladeProfiles()
+  console.log('Glade: chapter reward, three choices, motion, daily, reload, guest/login and storage error OK')
   await checkBouquetTrail()
   await checkNewTerrain(181, 'soil')
   await checkNewTerrain(196, 'seal')

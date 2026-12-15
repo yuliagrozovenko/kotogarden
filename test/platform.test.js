@@ -193,6 +193,7 @@ test('Bridge для VK и ОК хранит 500 уровней с дневной
   const dense = {
     ...fresh(),
     stars: Array(LEVELS).fill(3),
+    glade: 'blf',
     flowers: Array.from({ length: LEVELS }, (_, i) => i + 1)
       .filter((n) => traits(n).bloom)
       .reverse(),
@@ -254,6 +255,7 @@ function unfinished() {
     ...fresh(),
     stars: Array(500).fill(3),
     flowers: [496],
+    glade: 'lf',
     daily: 20261214,
     updated: 500,
     run: start(500),
@@ -275,6 +277,7 @@ test('повторное чтение после неопределённого 
       { remote: level490, server: true, revision: 3 },
       { remote: { ...cloud, run: start(500) }, modernProgress: true },
       { remote: { ...cloud, flowers: [] }, modernProgress: true },
+      { remote: { ...cloud, glade: 'lb' }, modernProgress: true },
       { remote: { ...cloud, updated: local.updated - 1 }, modernProgress: true },
       { remote: { ...cloud, daily: local.daily - 1 }, modernProgress: true },
     ]
