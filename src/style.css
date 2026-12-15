@@ -172,8 +172,8 @@ svg {
   filter: drop-shadow(1px 3px 1px #67330a88);
 }
 .wallet b {
-  font-size: 0.45em;
-  padding-left: 0.25em;
+  font-size: min(0.45em, 1.8em / var(--digits, 1));
+  padding-left: 11.5%;
   text-shadow: 0 0.08em #642909;
 }
 .wallet i,
@@ -532,7 +532,7 @@ button:not(:disabled):not(.targets button):active {
     background-size: 100% 100%;
   }
   :root {
-    --btn: clamp(38px, 10.5vw, 63px);
+    --btn: min(11.5vw, clamp(38px, 10.5vw, 63px));
     --u: min(1.34vw, 0.9dvh);
   }
   .play {
@@ -593,12 +593,25 @@ button:not(:disabled):not(.targets button):active {
     width: 70em;
   }
 }
-@media (max-aspect-ratio: 9/10) and (min-aspect-ratio: 3/5) {
+@media (min-aspect-ratio: 11/20) and (aspect-ratio < 29/50) {
+  .heading {
+    top: 4.3%;
+  }
+  .tools {
+    margin-top: 3em;
+  }
+}
+/* На коротких экранах заголовок и подсказка должны идти друг за другом. */
+@media (min-aspect-ratio: 29/50) and (max-aspect-ratio: 9/10) {
+  :root {
+    --u: min(1.34vw, 0.86dvh);
+  }
   .heading {
     position: relative;
     right: auto;
     top: auto;
     font-size: 0.93em;
+    margin-top: 1em;
   }
   .play {
     justify-content: center;
@@ -617,7 +630,7 @@ button:not(:disabled):not(.targets button):active {
   }
   #tip {
     font-size: 2.65em;
-    margin-top: 0.4em;
+    margin-top: 0.85em;
   }
 }
 @media (max-height: 500px) and (orientation: landscape) {
@@ -627,9 +640,6 @@ button:not(:disabled):not(.targets button):active {
   }
   .garden {
     top: 19dvh;
-  }
-  .tools b {
-    font-size: 2.5em;
   }
   #tip {
     font-size: 3em;
@@ -834,31 +844,20 @@ dialog .close {
     gap: 4px;
   }
 }
-@media (min-aspect-ratio: 9/10) and (max-aspect-ratio: 6/5) {
+@media (9/10 < aspect-ratio <= 6/5) {
+  :root {
+    --btn: min(9.6vw, clamp(43px, 6.6dvh, 70px));
+    /* По бокам поля шириной 72em оставляем место кнопкам и отступам. */
+    --u: min(0.96dvh, calc((95vw - 3 * var(--btn)) / 72));
+  }
+  #tip {
+    font-size: 3em;
+  }
   .title strong {
     font-size: 4.5em;
   }
   .garden b {
     white-space: nowrap;
-  }
-}
-@media (min-aspect-ratio: 3/5) and (max-aspect-ratio: 9/10) {
-  :root {
-    --u: 0.86dvh;
-  }
-  .heading {
-    margin-top: 1em;
-  }
-  #tip {
-    margin-top: 0.85em;
-  }
-}
-@media (min-aspect-ratio: 11/20) and (max-aspect-ratio: 3/5) {
-  .heading {
-    top: 4.3%;
-  }
-  .tools {
-    margin-top: 3em;
   }
 }
 .shoprow .tilebtn svg {
@@ -1132,12 +1131,16 @@ body[data-season='3'] #air i {
     font-size: 2.67em;
   }
 }
-@media (max-height: 500px) and (orientation: landscape) {
+@media (max-height: 500px) and (aspect-ratio > 9/10) {
+  .tools {
+    width: max(53em, 222px);
+  }
+  .tools button {
+    width: calc(100% / 3);
+  }
   .tools b {
     font-size: clamp(10px, 2.4em, 12px);
-  }
-  .tools {
-    width: 53em;
+    white-space: nowrap;
   }
 }
 .season-options {

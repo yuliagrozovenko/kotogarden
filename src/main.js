@@ -199,6 +199,7 @@ function update(animate = false) {
   const needed = r.board.length / 3,
     found = needed - remaining(r)
   $('coins').textContent = save.coins
+  $('coins').style.setProperty('--digits', String(save.coins).length)
   $('level').textContent = daily() ? 'Задание дня' : 'Уровень ' + r.level
   $('score').textContent = found + ' / ' + needed
   $('progress').style.width = (100 * found) / needed + '%'

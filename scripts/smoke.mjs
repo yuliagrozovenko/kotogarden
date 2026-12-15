@@ -92,6 +92,79 @@ async function open(
   await page.waitForTimeout(500)
   return page
 }
+async function checkCompact(page) {
+  const viewport = page.viewportSize()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const [width, height] of [
+    [360, 600],
+    [320, 568],
+    [568, 320],
+    [510, 280],
+    [360, 360],
+  ]) {
+    await page.setViewportSize({ width, height })
+    const problems = await page.evaluate(async () => {
+      await document.fonts.ready
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+      const issues = []
+      const box = (selector) => document.querySelector(selector).getBoundingClientRect()
+      const regions = [
+        '#heading',
+        '#tip',
+        '#stage',
+        '#tray',
+        '#shop',
+        '#map',
+        '#settings',
+        '#sound',
+        '.tools',
+      ]
+      for (const [i, name] of regions.entries()) {
+        const a = box(name)
+        if (a.x < 0 || a.y < 0 || a.right > innerWidth || a.bottom > innerHeight)
+          issues.push('offscreen: ' + name)
+        for (const other of regions.slice(i + 1)) {
+          const b = box(other)
+          if (a.right > b.x && b.right > a.x && a.bottom > b.y && b.bottom > a.y)
+            issues.push(name + ' overlaps ' + other)
+        }
+      }
+      for (const label of document.querySelectorAll('.tools b')) {
+        const bounds = label.getBoundingClientRect()
+        const control = label.parentElement.getBoundingClientRect()
+        if (
+          bounds.height > parseFloat(getComputedStyle(label).lineHeight) + 1 ||
+          bounds.x < control.x ||
+          bounds.right > control.right
+        )
+          issues.push('wrapped or clipped: ' + label.textContent)
+      }
+      const range = document.createRange()
+      range.selectNodeContents(document.querySelector('#coins'))
+      const amount = range.getBoundingClientRect()
+      if (amount.left < box('.wallet span').right - 1 || amount.right > box('.wallet i').left + 1)
+        issues.push('coins obscured')
+      for (const button of document.querySelectorAll(
+        '.targets button[aria-disabled=false]:not([hidden]), .tools button, #map, #shop'
+      )) {
+        const { x, y, width, height } = button.getBoundingClientRect()
+        if (!button.contains(document.elementFromPoint(x + width / 2, y + height / 2)))
+          issues.push('blocked: ' + button.ariaLabel)
+      }
+      if (document.getAnimations().some((a) => a.effect.target.closest('#air,.targets,#effects')))
+        issues.push('unexpected motion')
+      return issues
+    })
+    assert.deepEqual(
+      problems,
+      [],
+      (await page.textContent('#level')) + ' ' + width + 'x' + height + ': ' + problems.join(', ')
+    )
+  }
+  await page.setViewportSize(viewport)
+  await page.emulateMedia({ reducedMotion: null })
+}
+
 const act = (name) => '[data-act="' + name + '"]'
 const tiles = '.targets button'
 try {
@@ -125,6 +198,7 @@ try {
   await page.screenshot({ path: 'release/screens/garden.png' })
   await page.tap(act('daily'))
   assert.equal(await page.textContent('#level'), 'Задание дня')
+  await checkCompact(page)
   await page.tap('#map')
   await page.tap(act('daily'))
   assert.equal(await page.textContent('#level'), 'Уровень 2')
@@ -142,6 +216,7 @@ try {
   await legacy.tap(act('restart'))
   await legacy.tap(act('yes'))
   assert.match(await legacy.textContent('#tip'), /Цветки/)
+  await checkCompact(legacy)
   assert.equal(await legacy.textContent('#coins'), '237')
   await legacy.close()
   console.log('Legacy 1.0: progress, undo and fresh bloom rules after restart OK')
@@ -234,10 +309,11 @@ try {
   assert.match(await vk.textContent('#account'), /ВКонтакте/)
   await vk.close()
   for (const n of [46, 95, LEVELS]) {
-    const seed = { ...fresh(), stars: Array(n - 1).fill(3), run: start(n) }
+    const seed = { ...fresh(), stars: Array(n - 1).fill(3), run: start(n), coins: n === LEVELS ? 99999 : 100 }
     const p = await open('web', { seed, flat: false })
     assert.equal(await p.textContent('#level'), 'Уровень ' + n)
     await p.screenshot({ path: 'release/screens/level-' + n + '.png' })
+    if (n === 95 || n === LEVELS) await checkCompact(p)
     if (n === 46) {
       await p.click('#settings')
       await p.click(act('theme'))
@@ -262,6 +338,7 @@ try {
     }
     await p.close()
   }
+  console.log('Compact layouts: early, mid, final and daily levels in reduced motion OK')
   console.log('Both VK clients, seasons, locks and campaign finale OK')
   assert.deepEqual(errors, [])
 } finally {
