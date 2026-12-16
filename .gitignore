@@ -9,3 +9,10 @@ release/screens/
 playwright-report/
 # Ролик включается отдельно в комплект для кабинета
 promo/gameplay.mp4
+# Материалы подписи и локальные результаты Android
+*.keystore
+*.jks
+*.p12
+*.apk
+*.aab
+*.idsig

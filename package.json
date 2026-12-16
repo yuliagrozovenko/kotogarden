@@ -20,7 +20,11 @@
     "smoke:shop": "node scripts/smoke-shop.mjs",
     "smoke:audio": "node scripts/smoke-audio.mjs",
     "smoke:layout": "node scripts/smoke-layout.mjs",
-    "smoke:profile": "node scripts/smoke-profile.mjs"
+    "smoke:profile": "node scripts/smoke-profile.mjs",
+    "android:web": "node scripts/android-web.mjs",
+    "test:android": "npm run android:web && node scripts/android-smoke.mjs",
+    "android:apk": "npm run android:web && python3 scripts/android_apk.py",
+    "android:verify": "npm run test:android && python3 scripts/android_apk.py && python3 -B scripts/android-kit.py"
   },
   "type": "module",
   "private": true,

@@ -1,5 +1,7 @@
 # Котосад
 
+**Android / RuStore:** [сборка, подпись, проверка](docs/RUSTORE.md). Для офлайн-теста используйте kotogarden-preview-TEST.apk из комплекта, не demo и не неподписанный APK. Команда npm run android:verify собирает отдельный комплект в dist/android. Публикация не запускалась.
+
 **500 уровней · 34 пластинки · задание дня · Three.js и Canvas 2D** · Версия 1.4.0
 
 [Скачать HTML](https://raw.githubusercontent.com/yuliagrozovenko/kotogarden/main/release/Kotogarden.html) · [Сборки](release/) · [Подготовка публикации](PUBLISHING.md) · [Разработка](#разработка) · [Аудит](docs/AUDIT.md)
