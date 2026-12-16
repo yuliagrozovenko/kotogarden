@@ -100,11 +100,48 @@ def start(package, screenshot):
     locate(package, 'Настройки', screenshot)
 
 
-def focused():
-    # dumpsys activity top также содержит историю задач и названия недавних приложений.
-    # Читаем только окно, реально принимающее ввод. Пустой фокус не считается выходом.
-    match = re.search(r'mCurrentFocus=Window\{[^}\n]+? u\d+ ([\w.]+)/', shell('dumpsys', 'window'))
-    return match.group(1) if match else None
+def current():
+    # Только foreground, а не упоминание игры в истории задач домашнего экрана.
+    windows = shell('dumpsys', 'window', 'displays')
+    acts = shell('dumpsys', 'activity', 'activities')
+    focus = re.findall(r'(?m)^\s*(mCurrentFocus=.*)$', windows)
+    resumed = re.findall(r'(?m)^\s*((?:topResumedActivity|mResumedActivity)[:=].*)$', acts)
+    raw = focus[:1] + resumed[:1]
+    packages = set()
+    for line in raw:
+        found = re.search(r'\bu\d+\s+([\w.]+)/', line)
+        if found:
+            packages.add(found.group(1))
+    # В переходном кадре window и activity могут ещё не согласоваться.
+    return (packages.pop() if len(packages) == 1 else None), raw
+
+
+def launchers():
+    result = shell('cmd', 'package', 'query-activities', '--components',
+                   '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.HOME')
+    homes = set()
+    for line in result.splitlines():
+        match = re.fullmatch(r'([\w.]+)/[\w.$]+', line.strip())
+        if match and not re.search('setupwizard|fallbackhome|resolveractivity', line, re.I):
+            homes.add(match.group(1))
+    return homes - {'android', 'com.android.settings', 'com.android.systemui', BASE + '.preview', BASE + '.demo'}
+
+
+def foreground(expected, label):
+    last = []
+    def check():
+        active, raw = current()
+        last[:] = raw
+        return active in expected
+    try:
+        wait(check, label)
+    except RuntimeError:
+        # Только собственный чистый эмулятор, без аккаунтов и без доступа к сети.
+        capture('unexpected-' + label)
+        raise
+    finally:
+        print(label, 'expected', sorted(expected), 'actual',
+              [line[:180] for line in last], flush=True)
 
 
 def main():
@@ -112,11 +149,10 @@ def main():
     SCREENS.mkdir(exist_ok=True, parents=True)
     preview, demo = BASE + '.preview', BASE + '.demo'
     apk = str(OUT / 'kotogarden-preview-TEST.apk')
-    home = shell('cmd', 'package', 'resolve-activity', '--brief', '-a', 'android.intent.action.MAIN',
-                 '-c', 'android.intent.category.HOME').splitlines()[-1].split('/')[0]
-    if not re.fullmatch(r'[\w.]+', home) or home in (preview, demo):
-        raise RuntimeError('Не удалось определить домашний экран AVD')
-    wait(lambda: focused() == home, 'фокус HOME перед первым запуском')
+    # Нормализация рабочего стола только до установки. После Back не посылаем HOME.
+    shell('input', 'keyevent', 'KEYCODE_HOME')
+    homes = wait(launchers, 'launcher с обработчиком Android HOME')
+    foreground(homes, 'initial-home')
     adb('install', apk)
     start(preview, '01-field')
     locate(preview, 'Морковь', tap=True)
@@ -124,17 +160,10 @@ def main():
     locate(preview, 'Отмена · 2')
     shell('input', 'keyevent', 'KEYCODE_BACK')
     locate(preview, 'Продолжить', '03-settings')
-    wait(lambda: focused() == preview, 'активное окно настроек')
+    foreground({preview}, 'settings')
     shell('input', 'keyevent', 'KEYCODE_BACK')
-    try:
-        wait(lambda: focused() == home, 'возврат в HOME по второму Назад')
-    except RuntimeError:
-        current = focused()
-        print('Фокус после второго Назад:', current, flush=True)
-        if current == preview:
-            capture('unexpected-after-back')
-        raise
-    print('PASS: после второго Назад фокус вернулся в HOME', flush=True)
+    foreground(homes, 'home-after-second-back')
+    print('PASS: после второго Назад активен launcher', flush=True)
     adb('reboot')
     adb('wait-for-disconnect')
     guard()
