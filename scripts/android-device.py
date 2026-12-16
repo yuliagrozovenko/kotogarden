@@ -100,11 +100,23 @@ def start(package, screenshot):
     locate(package, 'Настройки', screenshot)
 
 
+def focused():
+    # dumpsys activity top также содержит историю задач и названия недавних приложений.
+    # Читаем только окно, реально принимающее ввод. Пустой фокус не считается выходом.
+    match = re.search(r'mCurrentFocus=Window\{[^}\n]+? u\d+ ([\w.]+)/', shell('dumpsys', 'window'))
+    return match.group(1) if match else None
+
+
 def main():
     guard()
     SCREENS.mkdir(exist_ok=True, parents=True)
     preview, demo = BASE + '.preview', BASE + '.demo'
     apk = str(OUT / 'kotogarden-preview-TEST.apk')
+    home = shell('cmd', 'package', 'resolve-activity', '--brief', '-a', 'android.intent.action.MAIN',
+                 '-c', 'android.intent.category.HOME').splitlines()[-1].split('/')[0]
+    if not re.fullmatch(r'[\w.]+', home) or home in (preview, demo):
+        raise RuntimeError('Не удалось определить домашний экран AVD')
+    wait(lambda: focused() == home, 'фокус HOME перед первым запуском')
     adb('install', apk)
     start(preview, '01-field')
     locate(preview, 'Морковь', tap=True)
@@ -112,9 +124,17 @@ def main():
     locate(preview, 'Отмена · 2')
     shell('input', 'keyevent', 'KEYCODE_BACK')
     locate(preview, 'Продолжить', '03-settings')
+    wait(lambda: focused() == preview, 'активное окно настроек')
     shell('input', 'keyevent', 'KEYCODE_BACK')
-    wait(lambda: preview not in shell('dumpsys', 'activity', 'top').split('ACTIVITY ')[-1],
-         'выход по кнопке Назад')
+    try:
+        wait(lambda: focused() == home, 'возврат в HOME по второму Назад')
+    except RuntimeError:
+        current = focused()
+        print('Фокус после второго Назад:', current, flush=True)
+        if current == preview:
+            capture('unexpected-after-back')
+        raise
+    print('PASS: после второго Назад фокус вернулся в HOME', flush=True)
     adb('reboot')
     adb('wait-for-disconnect')
     guard()
