@@ -61,6 +61,7 @@ const toolHints = {
   magic: 'Собрать тройку из любых слоёв',
 }
 const colors = { undo: 'green', shuffle: 'blue', magic: 'violet' }
+const badge = (n) => (n > 999 ? '999+' : n)
 const capacity = () => slotCount + Number(sdk.golden)
 const daily = () => save.run.level > LEVELS
 const finished = () => !remaining(save.run)
@@ -354,7 +355,7 @@ function update(animate = false) {
     const v = save.boosters[k]
     const label = toolNames[k] + ' · ' + v
     if ($(k).getAttribute('aria-label') === label) continue
-    $(k).querySelector('span').dataset.count = v || '+'
+    $(k).querySelector('span').dataset.count = badge(v) || '+'
     $(k).title = toolHints[k]
     $(k).setAttribute('aria-label', label)
   }
@@ -1250,6 +1251,8 @@ function shop(message = '') {
       '<div class="shoprow"><span class="tilebtn ' +
       colors[name] +
       '" data-count="' +
+      badge(save.boosters[name]) +
+      '" role="img" aria-label="В запасе: ' +
       save.boosters[name] +
       '">' +
       icon(name) +
@@ -1369,8 +1372,13 @@ async function boot() {
   }
   Object.keys(costs).forEach((k) => ($(k).onclick = () => use(k)))
   window.addEventListener('keydown', (e) => {
-    if (modal.open || busy || e.repeat || pauses.size) return
-    if (e.key === 'Escape') settings()
+    // Не отдаём браузеру отмену окна в том же нажатии, которым его открыли.
+    if (e.key === 'Escape' && e.repeat) e.preventDefault()
+    if (modal.open || busy || e.repeat || pauses.size || e.defaultPrevented) return
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      settings()
+    }
     if (e.key === 'm' || e.code === 'KeyM') toggleSound(e)
   })
   $('game').hidden = false

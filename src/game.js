@@ -199,9 +199,11 @@ function link(cells) {
   // Only trim from the top, so a lower tile never disappears under a floating one.
   while (cells.length % 3) cells.pop()
   cells.forEach((cell) => {
-    cell.above = cells.flatMap((c, i) =>
-      c.z > cell.z && Math.abs(c.x - cell.x) < 1 && Math.abs(c.y - cell.y) < 1 ? [i] : []
-    )
+    cell.above = []
+    for (let i = 0; i < cells.length; i++) {
+      const c = cells[i]
+      if (c.z > cell.z && Math.abs(c.x - cell.x) < 1 && Math.abs(c.y - cell.y) < 1) cell.above.push(i)
+    }
   })
 }
 
@@ -309,9 +311,14 @@ const dealRandom = (level, mixes) => rng(Math.imul(level, 7919) + Math.imul(mixe
 function route(board, cells, random) {
   const work = board.slice()
   const solution = []
-  while (work.some((f) => f >= 0)) {
-    const open = work.flatMap((_, i) => (free(cells, work, i) ? [i] : []))
-    const id = open[Math.floor(random() * open.length)]
+  // Порядок индексов определяет раздачу. Повторно используем буфер, но
+  // заполняем его по возрастанию на каждом шаге, включая перемешивание.
+  const open = new Array(work.length)
+  for (;;) {
+    let count = 0
+    for (let i = 0; i < work.length; i++) if (free(cells, work, i)) open[count++] = i
+    if (!count) break
+    const id = open[Math.floor(random() * count)]
     solution.push(id)
     work[id] = -1
   }

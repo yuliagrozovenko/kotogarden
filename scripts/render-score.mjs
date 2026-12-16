@@ -3,12 +3,14 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { launchBrowser } from './browser.mjs'
+import { LEVELS, gardens } from '../src/game.js'
 
 const [directory, ...requested] = process.argv.slice(2)
 if (!directory) throw Error('node scripts/render-score.mjs <выходная папка> [уровни, по умолчанию 1 241 500]')
-const levels = requested.length ? requested.map(Number) : [1, 241, 500]
+const audit = directory === '--audit'
+const levels = audit ? [] : requested.length ? requested.map(Number) : [1, 241, 500]
 assert.ok(levels.every((id) => Number.isSafeInteger(id) && id >= 1 && id <= 500))
-await mkdir(directory, { recursive: true })
+if (!audit) await mkdir(directory, { recursive: true })
 const browser = await launchBrowser()
 try {
   const page = await browser.newPage()
@@ -30,6 +32,7 @@ try {
     return route.abort()
   })
   await page.goto(origin)
+  if (audit) await checkFullScores(page)
   for (const id of levels) {
     const { wav, peak, rms, family, pieceSeconds, eventCount } = await page.evaluate(async (id) => {
       const { composeGardenScore } = await import('/score.js')
@@ -104,4 +107,61 @@ try {
   }
 } finally {
   await browser.close()
+}
+
+// Полный сигнал, без обрезки до демофрагмента и без сотен файлов WAV.
+// Проверяем и обе версии каждой пластинки, а не только музыку полей.
+async function checkFullScores(page) {
+  const tracks = [
+    ...Array.from({ length: LEVELS }, (_, i) => ({ level: i + 1 })),
+    ...gardens.flatMap((_, chapter) => [
+      { chapter, duet: false },
+      { chapter, duet: true },
+    ]),
+  ]
+  const hashes = new Set()
+  let maxPeak = 0,
+    minRms = Infinity,
+    maxRms = 0
+  for (const track of tracks) {
+    const { hash, peak, rms, tail } = await page.evaluate(async ({ level, chapter, duet }) => {
+      const { composeGardenScore, composeRecord } = await import('/score.js')
+      const { startGardenVoice, MUSIC_GAIN, MASTER_GAIN } = await import('/audio.js')
+      const score = level ? composeGardenScore(level) : composeRecord(chapter, duet)
+      const rate = 24000
+      const audio = new OfflineAudioContext(1, Math.ceil(rate * score.duration), rate)
+      const mix = audio.createGain()
+      mix.gain.value = MUSIC_GAIN * MASTER_GAIN
+      mix.connect(audio.destination)
+      for (const event of score.events) startGardenVoice(audio, mix, event, true)
+      const samples = (await audio.startRendering()).getChannelData(0)
+      let peak = 0,
+        energy = 0
+      for (let i = 0; i < samples.length; i++) {
+        peak = Math.max(peak, Math.abs(samples[i]))
+        energy += samples[i] ** 2
+      }
+      const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', samples))).join(',')
+      return { hash, peak, rms: Math.sqrt(energy / samples.length), tail: samples.at(-1) }
+    }, track)
+    assert.ok(
+      peak >= 0.012 && peak < 0.35 && rms >= 0.005 && rms < 0.15 && tail === 0,
+      JSON.stringify({ track, peak, rms, tail })
+    )
+    assert.ok(!hashes.has(hash), 'Повтор сигнала: ' + JSON.stringify(track))
+    hashes.add(hash)
+    maxPeak = Math.max(maxPeak, peak)
+    minRms = Math.min(minRms, rms)
+    maxRms = Math.max(maxRms, rms)
+  }
+  console.log(
+    JSON.stringify({
+      levels: LEVELS,
+      records: gardens.length * 2,
+      unique: hashes.size,
+      maxPeak,
+      minRms,
+      maxRms,
+    })
+  )
 }
