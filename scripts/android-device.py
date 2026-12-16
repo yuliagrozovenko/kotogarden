@@ -2,6 +2,7 @@
 import os
 import re
 import struct
+import uuid
 import subprocess
 import time
 from pathlib import Path
@@ -46,9 +47,9 @@ def guard():
     wait(lambda: shell('settings', 'get', 'global', 'airplane_mode_on') == '1', 'авиарежим')
 
 
-def capture(name):
+def capture(name, diagnostic=False):
     png = subprocess.check_output(['adb', '-s', SERIAL, 'exec-out', 'screencap', '-p'], timeout=30)
-    if not png.startswith(b'\x89PNG\r\n\x1a\n') or len(png) < 20_000:
+    if not png.startswith(b'\x89PNG\r\n\x1a\n') or len(png) < (24 if diagnostic else 20_000):
         raise RuntimeError('Пустой или повреждённый снимок')
     width, height = struct.unpack('>II', png[16:24])
     if width >= height or width < 360:
@@ -56,16 +57,38 @@ def capture(name):
     (SCREENS / (name + '.png')).write_bytes(png)
 
 
+def diagnose(label):
+    try:
+        active, raw = current()
+        print(label, 'focus:', active, [line[:180] for line in raw], flush=True)
+        capture(label, diagnostic=True)
+    except (RuntimeError, subprocess.SubprocessError) as error:
+        print('Не удалось снять диагностику:', str(error)[:160], flush=True)
+
+
+def hierarchy():
+    # Каждый опрос читает только собственный файл. При обрыве dump не брать предыдущий XML.
+    path = '/sdcard/koto-' + uuid.uuid4().hex + '.xml'
+    try:
+        result = adb('shell', 'uiautomator', 'dump', path, timeout=15)
+        if 'dumped to' not in result or path not in result:
+            return None
+        xml = adb('shell', 'cat', path, timeout=5)
+        tree = ElementTree.fromstring(xml)
+        return tree if tree.tag == 'hierarchy' else None
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ElementTree.ParseError,
+            UnicodeDecodeError) as error:
+        print('Повтор чтения UI:', str(error)[:160], flush=True)
+        return None
+
+
 def locate(package, label, screenshot=None, tap=False):
     visible = []
 
     def lookup():
-        if 'dumped to' not in shell('uiautomator', 'dump', '/sdcard/koto-qa.xml'):
+        tree = hierarchy()
+        if tree is None:
             return None
-        xml = shell('cat', '/sdcard/koto-qa.xml')
-        if '<hierarchy' not in xml or '</hierarchy>' not in xml:
-            return None
-        tree = ElementTree.fromstring(xml[xml.index('<hierarchy'):xml.index('</hierarchy>') + 12])
         visible.clear()
         for node in tree.iter('node'):
             if node.get('package') != package:
@@ -85,18 +108,22 @@ def locate(package, label, screenshot=None, tap=False):
         x, y = wait(lookup, package + ': ' + label)
     except RuntimeError:
         print('Видимый текст игры:', visible[:25], flush=True)
-        if visible:
-            capture('missing-control')
+        diagnose('missing-control')
         raise
     if screenshot:
         capture(screenshot)
     if tap:
+        if current()[0] != package:
+            diagnose('wrong-focus')
+            raise RuntimeError('Потерян фокус игры: действие отменено')
         shell('input', 'tap', str(x), str(y))
     print('PASS', package, label, flush=True)
 
 
 def start(package, screenshot):
     shell('am', 'start', '-W', '-n', package + '/' + BASE + '.GardenActivity')
+    foreground({package}, 'start-' + screenshot)
+    diagnose('startup-' + screenshot)
     locate(package, 'Настройки', screenshot)
 
 
@@ -122,26 +149,31 @@ def launchers():
     homes = set()
     for line in result.splitlines():
         match = re.fullmatch(r'([\w.]+)/[\w.$]+', line.strip())
-        if match and not re.search('setupwizard|fallbackhome|resolveractivity', line, re.I):
+        if match and match.group(1) in {'com.google.android.apps.nexuslauncher', 'com.android.launcher3'}:
             homes.add(match.group(1))
-    return homes - {'android', 'com.android.settings', 'com.android.systemui', BASE + '.preview', BASE + '.demo'}
+    return homes
 
 
 def foreground(expected, label):
     last = []
+    stable = 0
+
     def check():
+        nonlocal stable
         active, raw = current()
-        last[:] = raw
-        return active in expected
+        if active == 'com.google.android.googlesdksetup':
+            print('AVD всё ещё запускает Google SDK Setup', flush=True)
+        stable = stable + 1 if active in expected and last and last[0] == active else 1
+        last[:] = [active, *raw]
+        return active in expected and stable >= 2
     try:
-        wait(check, label)
+        wait(check, label, 90)
     except RuntimeError:
-        # Только собственный чистый эмулятор, без аккаунтов и без доступа к сети.
-        capture('unexpected-' + label)
+        diagnose('unexpected-' + label)
         raise
     finally:
         print(label, 'expected', sorted(expected), 'actual',
-              [line[:180] for line in last], flush=True)
+              [str(line)[:180] for line in last], flush=True)
 
 
 def main():
@@ -150,9 +182,12 @@ def main():
     preview, demo = BASE + '.preview', BASE + '.demo'
     apk = str(OUT / 'kotogarden-preview-TEST.apk')
     # Нормализация рабочего стола только до установки. После Back не посылаем HOME.
-    shell('input', 'keyevent', 'KEYCODE_HOME')
     homes = wait(launchers, 'launcher с обработчиком Android HOME')
-    foreground(homes, 'initial-home')
+    # В начале загрузки Google SDK Setup тоже объявляет себя HOME. Он не лаунчер.
+    launcher = sorted(homes)[0]
+    shell('am', 'start', '-W', '-a', 'android.intent.action.MAIN',
+          '-c', 'android.intent.category.HOME', '-p', launcher)
+    foreground({launcher}, 'initial-home')
     adb('install', apk)
     start(preview, '01-field')
     locate(preview, 'Морковь', tap=True)
@@ -162,7 +197,7 @@ def main():
     locate(preview, 'Продолжить', '03-settings')
     foreground({preview}, 'settings')
     shell('input', 'keyevent', 'KEYCODE_BACK')
-    foreground(homes, 'home-after-second-back')
+    foreground({launcher}, 'home-after-second-back')
     print('PASS: после второго Назад активен launcher', flush=True)
     adb('reboot')
     adb('wait-for-disconnect')
