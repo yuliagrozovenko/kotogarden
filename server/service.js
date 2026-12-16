@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { BALANCE, GAME, PRODUCT, catalog, ids } from '../src/product.js'
+import { externalLogin } from './oauth.js'
 import { readSave } from '../src/game.js'
 
 export class Failure extends Error {
@@ -48,7 +49,8 @@ function signature(data, secret) {
     104
   )
 }
-export function createService(env, { clock = Date.now, legacy, web } = {}) {
+export function createService(env, { clock = Date.now, legacy, web, exchange } = {}) {
+  const oauth = externalLogin(env, { clock, exchange })
   const mode = env.VK_MODE || 'off',
     app = env.VK_APP_ID,
     secret = env.VK_SECRET || env.VK_APP_SECRET
@@ -96,6 +98,8 @@ export function createService(env, { clock = Date.now, legacy, web } = {}) {
  UNIQUE(provider,tx),UNIQUE(provider,quote));
  CREATE UNIQUE INDEX IF NOT EXISTS web_pending ON payments(k,sku) WHERE invoice IS NOT NULL AND status='new';
  CREATE INDEX IF NOT EXISTS payment_user ON payments(k,created);
+ CREATE TABLE IF NOT EXISTS web_links(scope TEXT NOT NULL,subject TEXT NOT NULL,k TEXT NOT NULL,PRIMARY KEY(scope,subject));
+ CREATE TABLE IF NOT EXISTS ok_accounts(k TEXT PRIMARY KEY, payer TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS transfers(k TEXT,req TEXT,rev INTEGER,PRIMARY KEY(k,req));`)
   const get = (sql, ...args) => db.prepare(sql).get(...args)
   const run = (sql, ...args) => db.prepare(sql).run(...args)
@@ -129,6 +133,7 @@ export function createService(env, { clock = Date.now, legacy, web } = {}) {
     const available = allowed && (network !== 'ok' || payer)
     return { network, scope, k, payer, uid, prices: available ? prices[network] || {} : {} }
   }
+  const linked = (k) => Boolean(get('SELECT 1 FROM web_links WHERE k=? LIMIT 1', k))
   function state(u, key) {
     const { k, network, scope, uid } = u
     const owned = db
@@ -144,10 +149,14 @@ export function createService(env, { clock = Date.now, legacy, web } = {}) {
     )
     return {
       owned,
+      linked: network === 'web' && linked(k),
+      history: db
+        .prepare('SELECT sku,price,created,status FROM payments WHERE k=? ORDER BY id DESC LIMIT 10')
+        .all(k),
       network,
       test: scope === 'test',
       reserve: profile(k).reserve,
-      prices: u.prices,
+      prices: network !== 'web' && env.VK_PAUSE_SALES === '1' ? {} : u.prices,
       paid: row?.k === k && row.status === 'paid',
       pending: !!pending,
     }
@@ -167,20 +176,44 @@ export function createService(env, { clock = Date.now, legacy, web } = {}) {
       (ms || /^\d{10}$/.test(p.vk_ts)) && Math.abs(Number(p.vk_ts) * (ms ? 1 : 1000) - clock()) <= 600000,
       401
     )
+    if (net === 'ok')
+      check(
+        id(okApp) &&
+          okApp !== app &&
+          p.vk_ok_app_id === okApp &&
+          id(p.vk_ok_user_id) &&
+          okSecret?.length >= 8,
+        401
+      )
+    else check(!p.vk_ok_app_id && !p.vk_ok_user_id && !p.vk_platform?.startsWith('ok'), 401)
     const payer =
       net === 'ok' && okApp && p.vk_ok_app_id === okApp && id(p.vk_ok_user_id) && okSecret
         ? mac(okSecret, okApp + ':' + p.vk_ok_user_id)
         : null
-    return issue(
-      [
-        GAME,
-        net,
-        mode === 'test' && testers.has(net + ':' + p.vk_user_id) ? 'test' : 'live',
-        app,
-        p.vk_user_id,
-      ].join(':'),
-      payer
-    )
+    const k = [
+      GAME,
+      net,
+      mode === 'test' && testers.has(net + ':' + p.vk_user_id) ? 'test' : 'live',
+      app,
+      p.vk_user_id,
+    ].join(':')
+    if (net === 'ok') {
+      // Для старого профиля нужна прежняя подтверждённая связь, одного номера запуска недостаточно.
+      transaction(() => {
+        const bound = get('SELECT payer FROM ok_accounts WHERE k=?', k)
+        if (bound) check(matches(bound.payer, payer), 409)
+        else {
+          if (profile(k)) {
+            const known = db
+              .prepare("SELECT DISTINCT payer FROM payments WHERE k=? AND status IN ('paid','refunded')")
+              .all(k)
+            check(known.length === 1 && matches(known[0].payer, payer), 409)
+          }
+          run('INSERT INTO ok_accounts(k,payer) VALUES(?,?)', k, payer)
+        }
+      })
+    }
+    return issue(k, payer)
   }
   function issue(k, payer = null) {
     const u = context(k, payer),
@@ -189,12 +222,22 @@ export function createService(env, { clock = Date.now, legacy, web } = {}) {
     run('INSERT OR IGNORE INTO profiles(k) VALUES (?)', k)
     run('INSERT INTO sessions VALUES(?,?,?,?)', digest(token), k, clock() + 43200000, payer)
     const row = profile(k)
-    return { token, revision: row.rev, profile: JSON.parse(row.data), state: state(u) }
+    return {
+      token,
+      revision: row.rev,
+      profile: JSON.parse(row.data),
+      state: state(u),
+      profileId: u.network === 'web' ? u.uid : undefined,
+      providers: u.network === 'web' ? oauth.enabled : [],
+    }
   }
   function authorized(token) {
     const s = get('SELECT * FROM sessions WHERE hash=? AND valid>?', digest(token || ''), clock())
     check(s, 401)
-    return context(s.k, s.payer)
+    const u = context(s.k, s.payer)
+    if (u.network === 'ok')
+      check(matches(s.payer, get('SELECT payer FROM ok_accounts WHERE k=?', s.k)?.payer || ''), 401)
+    return u
   }
   function save(u, { revision, profile: data, request }, withdraw) {
     return transaction(() => {
@@ -230,6 +273,7 @@ export function createService(env, { clock = Date.now, legacy, web } = {}) {
   }
   function checkout(u, { sku, price }) {
     return transaction(() => {
+      check(u.network === 'web' || env.VK_PAUSE_SALES !== '1', 409)
       check(ids.includes(sku) && Object.hasOwn(u.prices, sku) && u.prices[sku] === price, 409)
       const s = state(u)
       check(!s.owned.includes(sku) && !s.pending && s.reserve >= 0, 409)
@@ -301,10 +345,10 @@ export function createService(env, { clock = Date.now, legacy, web } = {}) {
       const q = native && !p.order_id ? 'ok:' + row.item : p.order_id
       check((native && !p.order_id) || (id(q) && Number.isSafeInteger(+q)))
       check(!row.quote || row.quote === q)
-      if (row.status === 'new')
-        check(Object.hasOwn(u.prices, row.sku) && clock() - row.created <= (quote ? 900000 : 4500000))
+      // Цена и товар уже подтверждены в quote; поздний платёж не зависит от текущего каталога.
       if (quote) {
-        check(row.status === 'new' && !state(u).owned.includes(row.sku))
+        check(row.status === 'new' && !state(u).owned.includes(row.sku) && clock() - row.created <= 900000)
+        if (!row.quote) check(env.VK_PAUSE_SALES !== '1' && u.prices[row.sku] === row.price)
         check(
           !get('SELECT 1 FROM payments WHERE provider=? AND quote=? AND item!=?', row.provider, q, row.item)
         )
@@ -346,25 +390,81 @@ export function createService(env, { clock = Date.now, legacy, web } = {}) {
       )
       const u = context(row.k, row.payer)
       check(u.network === 'ok' && row.provider === [GAME, 'ok', u.scope, okApp].join(':'))
-      check(row.status === 'paid' || (Object.hasOwn(u.prices, row.sku) && clock() - row.created <= 4500000))
+      check(row.status === 'paid' || row.status === 'new')
       settle(row, p.transaction_id)
       return true
     })
   }
   function api(route, body, token) {
     if (route === 'session') return session(body.launch)
+    if (web && route === 'providers') return { providers: oauth.enabled }
+    if (web && route === 'oauth-start') {
+      if (body.link === true) {
+        const u = authorized(token)
+        check(u.network === 'web', 403)
+        return oauth.begin(body, { k: u.k, session: digest(token) })
+      }
+      check(!token && !body.link)
+      return oauth.begin(body, null)
+    }
+    if (web && route === 'oauth-finish') {
+      const { subject, link } = oauth.finish(body)
+      return transaction(() => {
+        const found = get('SELECT k FROM web_links WHERE scope=? AND subject=?', web.scope, subject)
+        if (link) {
+          const session = get('SELECT k FROM sessions WHERE hash=? AND valid>?', link.session, clock())
+          check(
+            session?.k === link.k &&
+              context(link.k).network === 'web' &&
+              matches(digest(token || ''), link.session),
+            401
+          )
+          check(!found || found.k === link.k, 409)
+          if (!found) run('INSERT INTO web_links(scope,subject,k) VALUES (?,?,?)', web.scope, subject, link.k)
+          return { linked: true }
+        }
+        check(found, 404)
+        return issue(found.k)
+      })
+    }
+    if (web && route === 'web-resume') {
+      const u = authorized(token)
+      check(u.network === 'web', 403)
+      const row = profile(u.k)
+      return {
+        token,
+        revision: row.rev,
+        profile: JSON.parse(row.data),
+        profileId: u.uid,
+        state: state(u),
+        providers: oauth.enabled,
+      }
+    }
     if (route === 'web-session' && web) {
       const key = body.create === true ? random() : body.key
       check(typeof key === 'string' && /^[a-zA-Z0-9_-]{32}$/.test(key))
       const k = [GAME, 'web', web.scope, 'site', digest(key)].join(':')
       check(body.create === true || profile(k), 401)
+      if (body.create === true && body.guest) {
+        const data = readSave(body.guest)
+        check(data && typeof body.guest === 'object' && JSON.stringify(data).length < 50000)
+        run('INSERT INTO profiles(k,rev,data) VALUES(?,1,?)', k, JSON.stringify(data))
+      }
       return { ...issue(k), key }
     }
     const u = authorized(token)
+    if (route === 'logout') {
+      check(u.network === 'web', 403)
+      run('DELETE FROM sessions WHERE hash=?', digest(token))
+      return { out: true }
+    }
     if (route === 'state') return state(u, body.item)
     if (route === 'save' || route === 'withdraw') return save(u, body, route === 'withdraw')
     if (route === 'checkout') {
-      if (u.network === 'web') web.validate(body)
+      if (u.network === 'web') {
+        check(linked(u.k) || body.codeSaved === true, 409)
+        web.validate(body)
+      }
       const sale = checkout(u, body)
       return u.network === 'web' ? web.form(item(sale.item), body) : sale
     }
@@ -380,5 +480,28 @@ export function createService(env, { clock = Date.now, legacy, web } = {}) {
       return 'OK' + tx
     })
   }
-  return { api, vkCallback, okCallback, webResult, close: () => db.close() }
+  // Только локальная сверка уже проведённого поставщиком возврата; нет HTTP-маршрута.
+  function recordRefund({ network, scope, item: key, tx, price }) {
+    return transaction(() => {
+      const row = item(key)
+      check(row && (network === 'web' || network === 'ok') && row.tx === tx && row.price === price)
+      const u = context(row.k, row.payer)
+      check(
+        u.network === network &&
+          u.scope === scope &&
+          row.provider === [GAME, network, scope, network === 'web' ? web.login : okApp].join(':')
+      )
+      settle(row, tx, true)
+      return { sku: row.sku, status: 'refunded' }
+    })
+  }
+  return {
+    recordRefund,
+    api,
+    oauthCallback: oauth.callback,
+    vkCallback,
+    okCallback,
+    webResult,
+    close: () => db.close(),
+  }
 }

@@ -1,2 +1,5 @@
 id,price,title_en,description_en,title_ru,description_ru
-golden_tray,75,Golden tray,One permanent extra slot and no rewarded video offers.,Золотой лоток,Восьмое место навсегда. Убирает предложение просмотра рекламы за монеты.
+golden_tray,,Golden tray,One permanent extra slot and no rewarded video offers.,Золотой лоток,Восьмое место навсегда. Убирает предложение просмотра рекламы за монеты.
+firefly_garden,,Fireflies,Evening garden with fireflies and an amber tray. Permanent appearance.,Светлячки,Вечерний сад со светлячками и янтарным лотком. Оформление навсегда.
+kotogarden_100,,100 coins,Adds 100 coins to the reserve once. Transfer them in the shop.,100 монет,Один раз добавляет 100 монет в запас. Переведите их в игру в магазине.
+kotogarden_500,,500 coins,Adds 500 coins to the reserve once. Transfer in batches of 100.,500 монет,Один раз добавляет 500 монет в запас. Переводите в игру по 100 монет.
