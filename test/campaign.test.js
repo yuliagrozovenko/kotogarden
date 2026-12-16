@@ -189,3 +189,23 @@ test('Геометрия, правила, награды и промежуточ
   // Вычислено на нетронутом 9f4562d1; проверяем не только стартовый снимок.
   assert.equal(hash.digest('hex'), '2ea4c8184415a23af5cc6023971cd1ef03490d785687cb62dc7ee5de550f75f6')
 })
+
+test('После ускорения раздачи сохраняются пути и перемешивания всех карт и 365 дат', () => {
+  // Эталон 2208147f: проверяем, что сохраняются именно индексы открытых
+  // плиток и последовательность выбора, а не только возможность победить.
+  const hash = createHash('sha256')
+  const levels = Array.from({ length: 500 }, (_, i) => i + 1)
+  for (let day = 1; day <= 365; day++)
+    levels.push(Number(new Date(Date.UTC(2027, 0, day)).toISOString().slice(0, 10).replaceAll('-', '')))
+  for (const n of levels) {
+    const run = start(n)
+    const cells = layout(n)
+    const path = deal(run, cells)
+    hash.update(JSON.stringify([run, cells, path]))
+    for (const id of path.slice(0, 7)) assert.ok(pick(run, cells, id))
+    hash.update(JSON.stringify(run))
+    assert.ok(assist(run, cells, 'shuffle'))
+    hash.update(JSON.stringify(run))
+  }
+  assert.equal(hash.digest('hex'), '6c72a5a37e5713a6e4a9ed90adaacb6306f96b040a48823adbd3d66f657b2358')
+})

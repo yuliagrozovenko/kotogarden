@@ -430,8 +430,11 @@ h1 {
   font-size: 0.31em;
   right: -0.46em;
   bottom: -0.36em;
-  width: 1.42em;
+  min-width: 1.42em;
+  width: max-content;
   height: 1.42em;
+  padding-inline: 0.13em;
+  box-sizing: border-box;
   background: linear-gradient(#ffcc34, #fb8307);
   border: 0.09em solid #87360c;
   text-shadow: 0 0.065em #b95a0c;
@@ -577,8 +580,8 @@ button:not(:disabled):not(.targets button):active {
   }
   .garden {
     top: 2.4cqh;
-    left: 43.5%;
-    width: 13cqw;
+    left: 42%;
+    width: 16cqw;
   }
   .garden span {
     width: var(--btn);
@@ -794,14 +797,19 @@ dialog .close {
   flex-shrink: 0;
 }
 .shoprow .tilebtn:after {
-  font-size: 0.37em;
+  font-size: 0.31em;
+  right: -0.22em;
 }
 .shoprow {
   text-align: left;
 }
-.shoprow div {
+.shoprow > div {
   flex: 1;
   padding-left: 4px;
+}
+.shoprow .small {
+  margin-top: 3px;
+  line-height: 1.22;
 }
 .pageturn .round {
   padding-bottom: 0.13em;
@@ -1012,6 +1020,31 @@ dialog .action {
 dialog h1 {
   font-size: 1.5em;
   margin: 4px 24px 16px;
+}
+dialog h1:has(+ .close) {
+  margin-inline: 43px;
+  overflow-wrap: anywhere;
+}
+dialog:has(.shoprow) {
+  container-type: inline-size;
+}
+@container (max-width: 246px) {
+  .shoprow .tilebtn {
+    font-size: 38px;
+  }
+  .shoprow .action {
+    width: 4em;
+    padding-inline: 0.15em;
+  }
+  .shoprow > div {
+    min-width: 0;
+    padding-left: 2px;
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+  }
+  .shoprow .small {
+    font-size: 12px;
+  }
 }
 .lvls {
   grid-template-columns: repeat(5, 1fr);

@@ -34,12 +34,21 @@ async function open(mode, viewport, touch, settings) {
     ({ seed, key }) => {
       if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(seed))
       const Native = window.AudioContext
-      let analyser
-      const samples = new Float32Array(512)
+      let analyser, output
+      let samples = new Float32Array(512)
       window.kotoAudio = {
         projects: 0,
         notes: [],
         queue: [],
+        watchReward() {
+          // Короткое окно после возврата click() может пропустить всю награду.
+          // Подключаем новый анализатор после тишины, без истории кнопок меню.
+          output.disconnect(analyser)
+          analyser = output.context.createAnalyser()
+          samples = new Float32Array(32768)
+          analyser.fftSize = samples.length
+          output.connect(analyser)
+        },
         peak() {
           if (!analyser) return 0
           analyser.getFloatTimeDomainData(samples)
@@ -58,7 +67,10 @@ async function open(mode, viewport, touch, settings) {
           const context = this
           const connect = node.connect.bind(node)
           node.connect = (target, ...args) => {
-            if (target === context.destination) connect(analyser)
+            if (target === context.destination) {
+              output = node
+              connect(analyser)
+            }
             return connect(target, ...args)
           }
           return node
@@ -284,6 +296,7 @@ async function awards() {
   assert.ok(order && finale)
   const scenes = [
     { ...order, expected: [392, 494, 587, 988], victory: false },
+    { ...order, expected: [], victory: false, muted: true },
     { ...finale, expected: [294, 587, 740, 880, 1175], victory: true },
   ]
   for (const scene of scenes) {
@@ -293,14 +306,31 @@ async function awards() {
       music: false,
     })
     await p.click('#settings')
+    if (scene.muted) await p.click(act('effects'))
     await p.click(act('resume'))
     await quiet(p)
     const from = (await readNotes(p)).length
-    await p.locator(tiles).nth(scene.id).click()
-    if (scene.victory) await p.waitForSelector('dialog[open]')
-    else await heard(p)
+    const tile = p.locator(tiles).nth(scene.id)
+    if (scene.victory) {
+      await tile.click()
+      await p.waitForSelector('dialog[open]')
+    } else {
+      await p.evaluate(() => window.kotoAudio.watchReward())
+      assert.ok(await p.evaluate(() => window.kotoAudio.peak() < 0.001))
+      if (scene.muted) {
+        await tile.click()
+        assert.ok(await p.evaluate(() => window.kotoAudio.peak() < 0.001))
+        await quiet(p)
+      } else {
+        await Promise.all([heard(p), tile.click()])
+      }
+      assert.equal(
+        await p.evaluate(() => JSON.parse(localStorage.getItem('kotogarden_v2:browser')).run.delivered),
+        true
+      )
+    }
     const pitches = (await readNotes(p)).slice(from).map(([hz]) => hz)
-    assert.deepEqual(pitches.slice(-scene.expected.length), scene.expected)
+    assert.deepEqual(scene.victory ? pitches.slice(-scene.expected.length) : pitches, scene.expected)
     await p.close()
   }
 }
