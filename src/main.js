@@ -38,6 +38,7 @@ import { icon, paintIcons } from './icons.js'
 import { createBoard, decoded, fruitIcon, motionPreference, reduced } from './board.js'
 import { gardenRecord } from './record.js'
 import { audioState, play, unlock, playRecord, stopRecord } from './audio.js'
+import { demoPanel, mobileControls, syncDemo } from './rustore.js'
 import { connect, storage } from './platform.js'
 
 const $ = (id) => document.getElementById(id)
@@ -1312,6 +1313,8 @@ function shop(message = '') {
       action('gold', 'Золотой лоток · <span id="price"></span>', 'violet')
     handlers.gold = cabinet.primary
   }
+  if (import.meta.env.MODE === 'rustore-demo')
+    html += demoPanel({ sdk, save, persist, show, shop, update, action, handlers })
   html += cabinet.html
   show(
     'Магазин',
@@ -1341,7 +1344,13 @@ async function external(fn) {
 async function boot() {
   paintIcons()
   ;[sdk] = await Promise.all([connect(pause), decoded, document.fonts.ready])
+  if (import.meta.env.MODE === 'rustore' || import.meta.env.MODE === 'rustore-demo') {
+    sdk.identity = import.meta.env.MODE
+    sdk.service = import.meta.env.MODE === 'rustore-demo' ? 'Демо без списаний' : 'Котосад офлайн'
+    mobileControls({ pause, modal, settings, busy: () => busy || pauses.size > 0 })
+  }
   ;({ state: save, persist, isCurrent, dispose } = storage(sdk))
+  if (import.meta.env.MODE === 'rustore-demo') syncDemo(sdk, save)
   draw = createBoard($('stage'), select, (mark, id) => {
     const messages = {
       vine: isExpansion(save.run.level)
