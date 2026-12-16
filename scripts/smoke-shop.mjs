@@ -1,3 +1,5 @@
+import { once } from 'node:events'
+import { application } from '../server/http.js'
 import { launchBrowser } from './browser.mjs'
 import { createHmac, createHash } from 'node:crypto'
 import { readFile, mkdir } from 'node:fs/promises'
@@ -156,6 +158,7 @@ try {
     const shop = async () => {
       if (GAME === 'kotogarden') {
         await p.waitForSelector('.slot')
+        if (!web) await click('resume')
         await p.click('#shop')
       } else {
         await p.waitForSelector(GAME === 'guild-isles' ? '#i0' : '#go:enabled')
@@ -208,9 +211,120 @@ try {
     console.log(net, 'store and profile OK')
     await p.close()
   }
+  await verifyOkProgress('off')
+  await verifyOkProgress('test')
   assert.deepEqual(errors, [])
 } finally {
   if (errors.length) console.error(errors)
   await browser.close()
   service.close()
+}
+
+// Между вкладками нет общего localStorage. Единственный мост между ними — настоящий HTTP API с временной SQLite.
+async function verifyOkProgress(mode) {
+  const local = application({
+    ...config,
+    WEB_ENABLE: '0',
+    VK_MODE: mode,
+    VK_PAUSE_SALES: '1',
+    VK_PRICES_OK: mode === 'test' ? config.VK_PRICES_OK : '',
+    VK_PRICES_VK: mode === 'test' ? config.VK_PRICES_VK : '',
+  })
+  local.listen(0, '127.0.0.1')
+  await once(local, 'listening')
+  const base = 'http://127.0.0.1:' + local.address().port
+  async function visit(net, step) {
+    const mobile = step === 'resume'
+    const page = await browser.newPage({
+      viewport: mobile ? { width: 390, height: 844 } : { width: 1100, height: 680 },
+      hasTouch: mobile,
+      reducedMotion: 'reduce',
+    })
+    page.setDefaultTimeout(20000)
+    page.on('pageerror', (e) => errors.push(e.message))
+    const data = unzipSync(await readFile('release/' + (net === 'ok' ? 'ok' : 'vk-paid') + '.zip'))
+    await page.route('**/*', async (r) => {
+      const parsed = new URL(r.request().url())
+      if (parsed.origin !== base) {
+        errors.push('External request during OK smoke')
+        return r.abort()
+      }
+      if (parsed.pathname.startsWith('/api/game/')) return r.continue()
+      const key = parsed.pathname.slice(1)
+      if (!Object.hasOwn(data, key)) {
+        errors.push('Unexpected path: ' + key)
+        return r.abort()
+      }
+      return r.fulfill({
+        body: Buffer.from(data[key]),
+        contentType: {
+          html: 'text/html; charset=utf-8',
+          js: 'text/javascript',
+          css: 'text/css',
+          woff2: 'font/woff2',
+          webp: 'image/webp',
+          svg: 'image/svg+xml',
+        }[key.split('.').pop()],
+      })
+    })
+    await page.addInitScript(() => {
+      window.usedBridgeStorage = false
+      window.addEventListener('message', ({ data: { handler, params, type } }) => {
+        if (type !== 'vk-connect') return
+        if (handler === 'VKWebAppStorageGet' || handler === 'VKWebAppStorageSet')
+          window.usedBridgeStorage = true
+        window.postMessage(
+          {
+            type: handler + 'Result',
+            data: {
+              request_id: params.request_id,
+              handlers: [],
+              supportedHandlers: [],
+              result: handler === 'VKWebAppInit',
+            },
+          },
+          '*'
+        )
+      })
+    })
+    const session = page.waitForResponse(base + '/api/game/session')
+    await page.goto(base + '/index.html?' + launch(net))
+    const response = await session
+    assert.equal(response.status(), 200)
+    const { state, profile } = await response.json()
+    assert.equal(state.test, mode === 'test')
+    assert.equal(state.network, net)
+    assert.deepEqual(state.prices, {})
+    const resume = page.locator('[data-act=resume]')
+    assert.equal(await resume.textContent(), mobile ? 'Продолжить' : 'Играть')
+    await resume.click()
+    assert.equal(await page.locator('.slot.filled').count(), mobile ? 1 : 0)
+    if (step === 'first') {
+      const saved = page.waitForResponse(
+        (r) =>
+          r.url() === base + '/api/game/save' && r.request().postDataJSON().profile?.run?.tray?.length === 1
+      )
+      await page.locator('.targets button[aria-disabled=false]:visible').first().click()
+      assert.equal((await saved).status(), 200)
+    } else if (mobile) {
+      assert.equal(profile.run.tray.length, 1)
+      await page.tap('#shop')
+      await page.waitForSelector('dialog[open]')
+      assert.equal(await page.locator('[data-cost],[data-act=gold],[href="/shop"]').count(), 0)
+    }
+    assert.equal(await page.evaluate(() => window.usedBridgeStorage), false)
+    await page.close()
+  }
+  try {
+    await visit('ok', 'first')
+    await visit('ok', 'resume')
+    await visit('vk', 'independent')
+    console.log(
+      'OK: signed profile, two isolated contexts, separate VK progress, no orders or Bridge storage · ' +
+        mode +
+        ' OK'
+    )
+  } finally {
+    await new Promise((resolve) => local.close(resolve))
+  }
 }

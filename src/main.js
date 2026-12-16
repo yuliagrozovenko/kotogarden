@@ -1405,6 +1405,16 @@ async function boot() {
   pause('visibility', document.hidden)
   update(true)
   if (finished() || full()) hide()
+  else if (
+    import.meta.env.MODE === 'vk' ||
+    import.meta.env.MODE === 'vk-paid' ||
+    import.meta.env.MODE === 'ok'
+  ) {
+    // В соцсетях сначала показываем главное меню. Не начинаем новый уровень поверх сохранённого.
+    settings()
+    if (!save.stars.length && save.run.level === 1 && !save.run.board.includes(-1) && !save.run.mixes)
+      modal.querySelector('[data-act=resume]').textContent = 'Играть'
+  }
   sdk.ready()
   pause('loading', false)
   if (sdk.progressUnavailable) toast('Сохранение недоступно. Ходы не записываются')

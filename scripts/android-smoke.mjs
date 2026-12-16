@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 
 // Это именно HTML из APK в Chromium. Физический Android и системный Back проверяются отдельно.
 const browser = await launchBrowser()
-const screenshots = process.argv.includes('--screens')
+const tablet = process.argv.includes('--tablet')
+const screenshots = tablet || process.argv.includes('--screens')
 const origin = 'https://appassets.androidplatform.net/index.html'
 const act = (id) => '[data-act="' + id + '"]'
 try {
@@ -12,10 +13,10 @@ try {
     const file = await readFile('dist/' + mode + '/index.html')
     const demo = mode.endsWith('demo')
     const page = await browser.newPage({
-      viewport: { width: 360, height: 640 },
+      viewport: tablet ? { width: 1024, height: 768 } : { width: 360, height: 640 },
       hasTouch: true,
       isMobile: true,
-      deviceScaleFactor: screenshots ? 3 : 1,
+      deviceScaleFactor: tablet ? 2 : screenshots ? 3 : 1,
     })
     page.setDefaultTimeout(15000)
     const requests = [],
@@ -35,7 +36,10 @@ try {
     const screenshot = async (id) => {
       if (screenshots && !demo) {
         await page.waitForTimeout(600)
-        await page.screenshot({ path: 'promo/rustore/screenshots/' + id + '.jpg', quality: 94 })
+        await page.screenshot({
+          path: (tablet ? 'promo/rustore/tablet/' : 'promo/rustore/screenshots/') + id + '.jpg',
+          quality: 94,
+        })
       }
     }
     const back = async (consumed = true) =>
