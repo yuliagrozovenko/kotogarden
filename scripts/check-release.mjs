@@ -7,16 +7,19 @@ const expected = new Set([
   'web.zip',
   'vk.zip',
   'vk-paid.zip',
+  'ok.zip',
+  'server.zip',
   'site.zip',
   'yandex.zip',
   'yandex-ads.zip',
+  'yandex-restore.zip',
   'Kotogarden.html',
 ])
 function checkClient(name, chunks) {
-  const vk = name === 'vk.zip' || name === 'vk-paid.zip'
-  const ya = name === 'yandex.zip' || name === 'yandex-ads.zip'
+  const vk = name === 'vk.zip' || name === 'vk-paid.zip' || name === 'ok.zip'
+  const ya = name === 'yandex.zip' || name === 'yandex-ads.zip' || name === 'yandex-restore.zip'
   const site = name === 'site.zip'
-  const paidYa = name === 'yandex.zip'
+  const paidYa = name === 'yandex.zip' || name === 'yandex-restore.zip'
   for (const [marker, required] of [
     ['vk-connect', vk],
     ['VKWebAppShowOrderBox', vk],
@@ -25,11 +28,17 @@ function checkClient(name, chunks) {
     ['showRewardedVideo', ya],
     ['getPayments', paidYa],
     ['getPurchases', paidYa],
-    ['getCatalog', paidYa],
+    ['getCatalog', name === 'yandex.zip'],
+    ['.purchase(', name === 'yandex.zip'],
     ['consumePurchase', paidYa],
     ['/sdk.js', ya],
     ['auth.robokassa.ru', site],
     ['web-session', site],
+    ['href="/shop"', site],
+    ['ОК через VK ID', site],
+    ['Яндекс ID', site || ya],
+    ['oauth-start', site],
+    ['oauth-finish', site],
   ]) {
     assert.equal(
       chunks.some((chunk) => chunk.includes(marker)),
@@ -49,13 +58,36 @@ for (const line of manifest.trim().split(/\r?\n/)) {
     continue
   }
   const files = unzipSync(bytes)
+  if (name === 'server.zip') {
+    assert.deepEqual(
+      Object.keys(files).sort(),
+      [
+        'server/index.js',
+        'server/http.js',
+        'server/oauth.js',
+        'server/orders.js',
+        'server/service.js',
+        'server/web.js',
+        'server/public-shop.js',
+        'server/record-refund.js',
+        'src/game.js',
+        'src/campaign.js',
+        'src/product.js',
+        '.env.orders.example',
+        'docs/DEPLOY.md',
+        'package.json',
+      ].sort()
+    )
+    for (const key of Object.keys(files)) assert.ok(files[key].length)
+    continue
+  }
   for (const path of ['index.html', 'licenses.txt']) assert.ok(files[path]?.length, name + ' / ' + path)
   assert.equal(
     Buffer.from(files['index.html']).toString('utf8').includes('/sdk.js'),
     name.startsWith('yandex'),
     name
   )
-  const needsBridge = name === 'vk.zip' || name === 'vk-paid.zip'
+  const needsBridge = name === 'vk.zip' || name === 'vk-paid.zip' || name === 'ok.zip'
   checkClient(
     name,
     Object.entries(files)

@@ -11,6 +11,12 @@ export function site(env) {
   const first = env[test ? 'RK_TEST_PASSWORD1' : 'RK_LIVE_PASSWORD1']
   const second = env[test ? 'RK_TEST_PASSWORD2' : 'RK_LIVE_PASSWORD2']
   const prices = scope === 'off' ? {} : JSON.parse(env.RK_PRICES || '{}')
+  const paused = env.RK_PAUSE_SALES === '1'
+  if (scope === 'live' && !paused) {
+    for (const key of ['WEB_SELLER', 'WEB_SUPPORT', 'WEB_REFUNDS', 'WEB_PRIVACY', 'WEB_TERMS'])
+      check(typeof env[key] === 'string' && env[key].trim().length >= 5)
+    check(env.WEB_SHOP_CONFIRMED === 'yes')
+  }
   if (scope !== 'off') {
     check(env.RK_LOGIN && /^[a-zA-Z0-9._-]{1,90}$/.test(login))
     check(first?.length >= 8 && second?.length >= 8 && first !== second)
@@ -21,7 +27,7 @@ export function site(env) {
             ids.includes(sku) && !catalog[sku].amount && Number.isInteger(p) && p > 0 && p < 100000
         )
     )
-    if (test) check(/^[a-f0-9]{64}$/.test(env.RK_TEST_PROFILE || ''))
+    if (test) check(!env.RK_TEST_PROFILE || /^[a-f0-9]{64}$/.test(env.RK_TEST_PROFILE))
     else
       check(
         env.RK_RECEIPTS_CONFIRMED === 'yes' &&
@@ -31,7 +37,8 @@ export function site(env) {
   return {
     scope: test ? 'test' : 'live',
     login,
-    offers: (uid) => (test && uid !== env.RK_TEST_PROFILE ? {} : prices),
+    publicPrices: scope === 'live' && !paused ? prices : {},
+    offers: (uid) => (paused || (test && uid !== env.RK_TEST_PROFILE) ? {} : prices),
     validate(body) {
       check(
         body.consent === true &&
@@ -71,7 +78,7 @@ export function site(env) {
       check(
         p.InvId === row.invoice &&
           /^[1-9]\d{0,5}(\.0{1,6})?$/.test(p.OutSum) &&
-          Number(p.OutSum) === row.price
+          p.OutSum.split('.')[0] === String(row.price)
       )
       check(p.IsTest === undefined || p.IsTest === (test ? '1' : '0'))
       check(

@@ -52,7 +52,9 @@ try {
   await mkdir('release/screens', { recursive: true })
   for (const net of ['vk', 'ok', 'site']) {
     const web = net === 'site'
-    const zip = unzipSync(await readFile('release/' + (web ? 'site' : 'vk-paid') + '.zip'))
+    const zip = unzipSync(
+      await readFile('release/' + (web ? 'site' : net === 'ok' ? 'ok' : 'vk-paid') + '.zip')
+    )
     const p = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
     p.setDefaultTimeout(22000)
     p.on('pageerror', (e) => errors.push(e.message))
@@ -96,7 +98,7 @@ try {
           })
         )
     })
-    await p.addInitScript(() => {
+    await p.addInitScript((launchQuery) => {
       window.addEventListener('message', async (e) => {
         const { handler, params, type } = e.data
         if (type !== 'vk-connect') return
@@ -106,6 +108,9 @@ try {
           {
             type: handler + 'Result',
             data: {
+              ...(handler === 'VKWebAppGetLaunchParams'
+                ? Object.fromEntries(new URLSearchParams(launchQuery))
+                : {}),
               request_id: params.request_id,
               keys: [],
               supportedHandlers: handlers,
@@ -117,7 +122,7 @@ try {
           '*'
         )
       })
-    })
+    }, launch(net))
     await p.route('**/*', async (r) => {
       const req = r.request(),
         url = new URL(req.url()),
@@ -158,7 +163,15 @@ try {
         await click('shop')
       }
     }
-    await p.goto('https://test.invalid/index.html' + (web ? '' : '?' + launch(net)))
+    if (net === 'ok') {
+      await p.goto('https://test.invalid/index.html?vk_user_id=42&vk_client=ok')
+      await shop()
+      await p.waitForSelector('[data-cost="' + EFFECT + '"]')
+      const incomplete = new URLSearchParams(launch(net))
+      incomplete.delete('vk_ts')
+      incomplete.delete('vk_ok_app_id')
+      await p.goto('https://test.invalid/index.html?' + incomplete)
+    } else await p.goto('https://test.invalid/index.html' + (web ? '' : '?' + launch(net)))
     await shop()
     if (web) {
       await Promise.all([p.waitForEvent('load'), click('create')])

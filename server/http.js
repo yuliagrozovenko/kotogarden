@@ -1,5 +1,6 @@
 import { createServer } from 'node:http'
 import { check, parseFields, Failure, createService } from './service.js'
+import { publicShop } from './public-shop.js'
 import { site } from './web.js'
 import { createOrders } from './orders.js'
 
@@ -14,7 +15,8 @@ export function application(env, options = {}) {
           mode: env.VK_MODE,
         })
       : null
-  const service = createService(env, { ...options, web: site(env), legacy })
+  const web = site(env)
+  const service = createService(env, { ...options, web, legacy })
   const server = createServer(async (req, res) => {
     const [route, query] = req.url.split('?')
     const ok = route === '/api/ok/callback',
@@ -24,6 +26,24 @@ export function application(env, options = {}) {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     const json = (data) => res.end(JSON.stringify(data))
     try {
+      if (web && route === '/shop' && req.method === 'GET') {
+        res.setHeader(
+          'Content-Security-Policy',
+          "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+        )
+        res.setHeader('Content-Type', 'text/html; charset=utf-8')
+        return res.end(publicShop(env, web))
+      }
+      if (web && req.method === 'GET' && ['/api/web/oauth/yandex', '/api/web/oauth/vk'].includes(route)) {
+        res.setHeader('Referrer-Policy', 'no-referrer')
+        try {
+          await service.oauthCallback(route.split('/').pop(), parseFields(query))
+          res.writeHead(303, { Location: '/#profile' })
+        } catch {
+          res.writeHead(303, { Location: '/#profile-error' })
+        }
+        return res.end()
+      }
       if (ok) {
         check(req.method === 'GET' && query && req.url.split('?').length === 2, 405)
         return json(service.okCallback(parseFields(query)))
@@ -70,7 +90,12 @@ export function application(env, options = {}) {
         check(value, 403)
         return json(value)
       }
-      check(/^\/api\/game\/(session|web-session|state|save|checkout|withdraw)$/.test(route), 404)
+      check(
+        /^\/api\/game\/(session|web-session|web-resume|logout|oauth-start|oauth-finish|providers|state|save|checkout|withdraw)$/.test(
+          route
+        ),
+        404
+      )
       const data = JSON.parse(raw)
       check(data && typeof data === 'object' && !Array.isArray(data))
       const token = /^Bearer ([A-Za-z0-9_-]{32})$/.exec(req.headers.authorization || '')?.[1]

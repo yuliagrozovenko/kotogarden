@@ -27,26 +27,106 @@ function bounded(promise, ms) {
 export async function host(p, bridge, params, readSave) {
   // Сборки получают только свой магазин. В тестах Node без Vite режим задаёт наличие моста.
   const mode = import.meta.env?.MODE
-  const web = mode === 'site' || (mode !== 'vk-paid' && !bridge)
+  const web = mode === 'site' || (mode !== 'vk-paid' && mode !== 'ok' && !bridge)
   const signed =
     params && new URLSearchParams([...params].filter(([k]) => k === 'sign' || k.startsWith('vk_')))
   let session
   if (web) {
+    const sessionKey = GAME + '_web_token',
+      pendingKey = GAME + '_web_link'
     const key = localStorage.getItem(savedKey)
     p.web = true
     p.service = 'Сайт'
-    p.signIn = async (code) => {
-      const x = await request('web-session', code ? { key: code } : { create: true })
+    p.signIn = async (code, guest) => {
+      const x = await request('web-session', code ? { key: code } : { create: true, guest })
       localStorage.setItem(savedKey, x.key)
+      sessionStorage.removeItem(sessionKey)
       location.reload()
     }
-    if (!key) return
-    p.web = false
-    session = await request('web-session', { key })
-    p.web = true
+    const pending = sessionStorage.getItem(pendingKey)
+    if (pending && ['#profile', '#profile-error'].includes(location.hash)) {
+      const failed = location.hash === '#profile-error'
+      history.replaceState(null, '', location.pathname)
+      sessionStorage.removeItem(pendingKey)
+      try {
+        if (failed) throw Error()
+        const continuation = JSON.parse(pending)
+        // Другая вкладка не должна подменить профиль во время перехода к поставщику.
+        const active = key || sessionStorage.getItem(sessionKey)
+        if (continuation.link !== Boolean(active)) throw Error()
+        if (key) {
+          const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key))
+          if (
+            Array.from(new Uint8Array(bytes), (v) => v.toString(16).padStart(2, '0')).join('') !==
+            continuation.id
+          )
+            throw Error()
+        } else if (continuation.link && active !== continuation.session) throw Error()
+        const result = await request(
+          'oauth-finish',
+          { state: continuation.state, ticket: continuation.ticket },
+          continuation.session
+        )
+        if (!result.linked) {
+          sessionStorage.setItem(sessionKey, result.token)
+          session = result
+        }
+        p.notice = result.linked ? 'Вход привязан к профилю сайта' : 'Профиль сайта восстановлен'
+      } catch (e) {
+        p.notice =
+          e.status === 409
+            ? 'Этот способ входа уже привязан к другому профилю'
+            : e.status === 404
+              ? 'Сначала войдите по коду и привяжите этот способ'
+              : 'Вход не завершён. Можно повторить.'
+      }
+    }
+    const token = sessionStorage.getItem(sessionKey)
+    if (!session && (key || token)) {
+      try {
+        session = key ? await request('web-session', { key }) : await request('web-resume', {}, token)
+      } catch (e) {
+        if (e.status === 401) {
+          sessionStorage.removeItem(sessionKey)
+          if (key) {
+            p.invalidCode = true
+            p.clearCode = () => {
+              if (key === localStorage.getItem(savedKey)) localStorage.removeItem(savedKey)
+              location.reload()
+            }
+          }
+          p.notice = 'Войдите снова по коду или через привязанный вход'
+        } else throw e
+      }
+    }
+    p.providers = session?.providers || (await request('providers')).providers
+    p.external = async (provider) => {
+      if (p.drain && !(await p.drain())) throw Error('Unsaved progress')
+      const link = !!session
+      const { url, ticket } = await request('oauth-start', { provider, link }, session?.token)
+      const target = new URL(url)
+      if (!['https://id.vk.com', 'https://oauth.yandex.ru'].includes(target.origin)) throw Error()
+      sessionStorage.setItem(
+        pendingKey,
+        JSON.stringify({
+          ticket,
+          state: target.searchParams.get('state'),
+          link,
+          session: session?.token,
+          id: session?.profileId,
+        })
+      )
+      location.assign(target)
+    }
+    if (!session) return
     p.code = key
-    p.logout = () => {
-      localStorage.removeItem(savedKey)
+    p.logout = async () => {
+      if (p.drain && !(await p.drain()) && !p.conflict)
+        return 'Нет связи. Дождитесь сохранения или обновите страницу.'
+      if (key === localStorage.getItem(savedKey)) localStorage.removeItem(savedKey)
+      sessionStorage.removeItem(sessionKey)
+      sessionStorage.removeItem(pendingKey)
+      await request('logout', {}, session.token).catch(() => {})
       location.reload()
     }
   } else {
@@ -67,11 +147,21 @@ export async function host(p, bridge, params, readSave) {
   const data = readSave(session.profile)
   if (session.profile && !data) throw Error('Unrecognized save')
   if (web) {
-    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(p.code))
-    p.identity = 'site_' + Array.from(new Uint8Array(bytes), (v) => v.toString(16).padStart(2, '0')).join('')
+    if (!/^[a-f0-9]{64}$/.test(session.profileId)) throw Error('Missing profile')
+    p.identity = 'site_' + session.profileId + (state.test ? '_test' : '')
     p.authorized = true
-  } else p.identity += '_' + signed.get('vk_app_id') + (state.test ? '_test' : '')
-  if (data || web || state.test) p.remote = data
+  } else {
+    if (state.network !== (signed.get('vk_client') || 'vk')) throw Error('Wrong network')
+    p.identity =
+      state.network +
+      '_' +
+      signed.get('vk_user_id') +
+      '_' +
+      signed.get('vk_app_id') +
+      (state.test ? '_test' : '')
+    p.authorized = true
+  }
+  p.remote = data
   p.server = true
   p.revision = revision
   p.write = async (profile) => {
@@ -85,6 +175,8 @@ export async function host(p, bridge, params, readSave) {
     }
   }
   function update(s) {
+    p.linked = s.linked
+    p.history = s.history
     p.reserve = s.reserve
     p.test = s.test
     p.pending = s.pending

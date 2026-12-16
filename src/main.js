@@ -491,7 +491,12 @@ function accountInfo() {
       (sdk.authorized && sdk.service ? '<p class="small" id="account"></p>' : '')
     )
   const status = sdk.write ? 'Сохранение на платформе' : 'Сохранение на устройстве'
-  if (sdk.login)
+  if (
+    (import.meta.env.MODE === 'yandex' ||
+      import.meta.env.MODE === 'yandex-ads' ||
+      import.meta.env.MODE === 'yandex-restore') &&
+    sdk.login
+  )
     return (
       '<p class="small">Войдите, чтобы продолжить игру на другом устройстве. Если у вас уже есть сохранение, загрузится оно.</p>' +
       action('login', 'Войти с Яндекс ID', 'blue')
@@ -507,7 +512,12 @@ async function login() {
   pause('auth', true)
   let result = 'Вход отменён. Можно продолжить игру'
   try {
-    if (sdk.login) {
+    if (
+      (import.meta.env.MODE === 'yandex' ||
+        import.meta.env.MODE === 'yandex-ads' ||
+        import.meta.env.MODE === 'yandex-restore') &&
+      sdk.login
+    ) {
       if (await sdk.login()) {
         const guest = save
         dispose()
@@ -1389,7 +1399,11 @@ async function boot() {
   sdk.ready()
   pause('loading', false)
   if (sdk.progressUnavailable) toast('Сохранение недоступно. Ходы не записываются')
-  if (sdk.web && location.hash === '#store') shop('Проверьте статус покупки')
+  if (sdk.notice) shop(sdk.notice)
+  else if (sdk.web && location.hash === '#store') {
+    history.replaceState(null, '', location.pathname)
+    shop('Проверьте статус покупки')
+  }
 }
 boot().catch((error) => {
   console.error(error)

@@ -908,14 +908,14 @@ try {
   assert.equal(await lose.locator('.filled').count(), 5)
   await lose.close()
   console.log('Web: mobile, store, Canvas fallback, full tray and recovery OK')
-  for (const mode of ['yandex', 'yandex-ads', 'vk']) {
+  for (const mode of ['yandex', 'yandex-ads', 'yandex-restore', 'vk']) {
     const p = await open(mode, { flat: true })
     if (mode !== 'vk') {
       const calls = await p.evaluate(() => window.calls)
       assert.ok(calls.includes('ready') && calls.includes('start'))
       assert.equal(calls[0], 'lang')
       assert.equal(await p.getAttribute('html', 'lang'), 'ru')
-      assert.equal(calls.includes('payments'), mode === 'yandex')
+      assert.equal(calls.includes('payments'), mode !== 'yandex-ads')
       await p.evaluate(() => window.events.game_api_pause())
       assert.ok(await p.locator('#game').evaluate((el) => el.inert))
       await p.evaluate(() => window.events.game_api_resume())
@@ -946,7 +946,7 @@ try {
       await p.evaluate(() => (window.earn = true))
       await p.click(act('ad'))
       await p.waitForFunction(() => window.saved?.coins === 140)
-      assert.equal(await p.evaluate(() => window.calls.includes('payments')), mode === 'yandex')
+      assert.equal(await p.evaluate(() => window.calls.includes('payments')), mode !== 'yandex-ads')
     } else {
       await p.click('#settings')
       assert.match(await p.textContent('#account'), /Одноклассники/)
@@ -968,7 +968,20 @@ try {
       await p.reload()
       await p.waitForSelector('.slot')
       assert.equal(await p.locator('.slot').count(), 8)
-    } else assert.equal(await p.locator(act('gold')).count(), 0)
+    } else {
+      assert.equal(await p.locator(act('gold')).count(), 0)
+      if (mode === 'yandex-restore') {
+        assert.equal(await p.locator('[data-cost]').count(), 0)
+        await p.evaluate(() => {
+          localStorage.owned = 'yes'
+        })
+        await p.click(act('restore'))
+        await p.waitForFunction(() => document.querySelectorAll('.slot').length === 8)
+        await p.reload()
+        await p.waitForSelector('.slot')
+        assert.equal(await p.locator('.slot').count(), 8)
+      }
+    }
     await p.close()
     console.log(mode + ' archive with mocked platform OK')
   }

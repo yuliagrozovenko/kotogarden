@@ -118,3 +118,19 @@ dialog button.contract:after {
     }
   }
 }
+.boutique a,
+.boutique summary {
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+.boutique #order-list small {
+  margin-top: 8px;
+}
+dialog .boutique button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+}

@@ -4,11 +4,13 @@ export function boutique({ sdk: p, save, actions, button, run, redraw, store }) 
   const buy = (id) =>
     run(async () => {
       let details = {}
-      if (p.web) {
+      if (import.meta.env?.MODE === 'site' && p.web) {
         const mail = document.getElementById('receipt-mail')
         if (!mail?.checkValidity() || !document.getElementById('receipt-consent')?.checked)
           return 'Укажите почту для чека и подтвердите отправку'
-        details = { email: mail.value, consent: true }
+        const codeSaved = document.getElementById('profile-saved')?.checked === true
+        if (!p.linked && !codeSaved) return 'Сохраните личный код сайта или привяжите вход перед покупкой'
+        details = { email: mail.value, consent: true, codeSaved }
       }
       p.changed = false
       const ok = await p.buy(id, details)
@@ -27,7 +29,9 @@ export function boutique({ sdk: p, save, actions, button, run, redraw, store }) 
     })
   const primary = () => buy(PRODUCT)
   let body = ''
-  if (p.web) {
+  if (import.meta.env?.MODE === 'site' && p.web) {
+    body += '<a href="/shop" target="_blank" rel="noopener noreferrer">О товарах и условиях покупки</a>'
+    if (p.authorized) body += '<strong>Профиль сайта · ' + p.identity.slice(5, 13) + '</strong>'
     if (p.code) {
       actions.reveal = () => {
         const el = document.getElementById('my-code')
@@ -35,15 +39,14 @@ export function boutique({ sdk: p, save, actions, button, run, redraw, store }) 
         el.value = el.hidden ? '' : p.code
         if (!el.hidden) el.select()
       }
-      actions.logout = p.logout
+
       body +=
         button('reveal', 'Личный код сайта', 'blue') +
-        '<input id="my-code" aria-label="Личный код" readonly hidden><small>Код открывает доступ ко всему профилю. Сохраните его перед выходом и никому не сообщайте.</small>' +
-        button('logout', 'Выйти из профиля', 'blue')
-    } else {
+        '<input id="my-code" aria-label="Личный код" readonly hidden><small>Код открывает доступ ко всему профилю. Сохраните его перед выходом и никому не сообщайте.</small>'
+    } else if (!p.authorized) {
       actions.create = () =>
         run(async () => {
-          await p.signIn()
+          await p.signIn(null, save)
           return 'Профиль создан'
         })
       actions.enter = () =>
@@ -54,17 +57,48 @@ export function boutique({ sdk: p, save, actions, button, run, redraw, store }) 
           return 'Профиль загружен'
         })
       body +=
-        '<small>Отдельный профиль сайта для покупок и синхронизации между устройствами. Гостевой прогресс останется на устройстве.</small>' +
+        '<small>В новый профиль скопируем текущую партию. При входе в прежний профиль загрузится его партия. Гостевая копия останется здесь.</small>' +
         button('create', 'Создать профиль сайта', 'blue') +
         '<input type="password" id="enter-code" autocomplete="off" placeholder="Личный код сайта" aria-label="Личный код сайта">' +
         button('enter', 'Загрузить профиль', 'blue')
     }
+    if (p.authorized) {
+      actions.logout = () => run(p.logout)
+      body += button('logout', 'Выйти из профиля', 'blue')
+    }
+    if (p.invalidCode) {
+      actions.clearCode = p.clearCode
+      body +=
+        '<small>Сохранённый код не принят. Если он вам ещё нужен, сначала запишите его. Профиль на сервере не удалится.</small>' +
+        button('clearCode', 'Забыть код на устройстве', 'blue')
+    }
+    if (p.providers?.length && !p.invalidCode) {
+      body +=
+        '<small>' +
+        (p.authorized
+          ? 'Добавьте способ входа на другом устройстве.'
+          : 'Войти в ранее привязанный профиль. Для первого входа создайте профиль или введите код.') +
+        ' Покупки других площадок не переносятся.</small>'
+      for (const [provider, name] of Object.entries({
+        yandex: 'Яндекс ID',
+        vk: 'VK ID',
+        ok: 'ОК через VK ID',
+      })) {
+        if (!p.providers.includes(provider)) continue
+        const action = 'oauth-' + provider
+        actions[action] = () => run(() => p.external(provider))
+        body += button(action, (p.authorized ? 'Привязать · ' : 'Войти · ') + name, 'blue')
+      }
+    }
   }
   if (p.test) body += '<strong>Тестовый магазин</strong>'
   if (Object.keys(p.offers || {}).length) body += '<small>Все уровни можно пройти без покупок.</small>'
-  if (p.web && Object.keys(p.offers || {}).length)
+  if (import.meta.env?.MODE === 'site' && p.web && Object.keys(p.offers || {}).length)
     body +=
       '<label>Эл. почта для чека<input id="receipt-mail" type="email" required maxlength="254"></label><label><input id="receipt-consent" type="checkbox"> Разрешаю передать почту Робокассе для чека</label>'
+  if (import.meta.env?.MODE === 'site' && p.web && !p.linked && Object.keys(p.offers || {}).length)
+    body +=
+      '<label><input id="profile-saved" type="checkbox"> Я сохранил личный код для восстановления покупок</label>'
   if (p.effect || p.offers?.[EFFECT]) {
     const effect = catalog[EFFECT]
     body +=
@@ -117,16 +151,44 @@ export function boutique({ sdk: p, save, actions, button, run, redraw, store }) 
       )
     body += button('restore', 'Восстановить покупки', 'blue')
   }
-  if (p.login && p.restore) body += '<small>Для покупок войдите с Яндекс ID через меню.</small>'
+  if (p.history?.length) {
+    body += '<details><summary>Последние заказы</summary><div id="order-list"></div></details>'
+  }
+  if (
+    (import.meta.env?.MODE === 'yandex' || import.meta.env?.MODE === 'yandex-restore') &&
+    p.login &&
+    p.restore
+  )
+    body += '<small>Для восстановления войдите с Яндекс ID через меню.</small>'
   if (p.pending) {
     if (p.orderStatus === 'credited') body += '<small>Валюта зачислена. Ждём подтверждения площадки.</small>'
     body +=
       '<small role="status">Проверка не завершена. Нажмите «Восстановить покупки» перед новой оплатой.</small>'
+    if (p.orderStatus === 'credited' && p.reserveVerified && p.reconcile) {
+      actions.reconcile = () =>
+        run(async () =>
+          (await p.reconcile()) ? 'Начисление подтверждено' : 'Данные ещё не совпали. Повторите сверку позже.'
+        )
+      body += button('reconcile', 'Завершить сверку начисления', 'blue')
+    }
     if (p.orderStatus)
       body += '<small>Если статус не меняется, обратитесь в поддержку площадки. Играть можно дальше.</small>'
   }
   if (p.conflict) body += '<small>Сеанс устарел. Перезапустите игру, чтобы получить облачную версию.</small>'
   function fill() {
+    const history = document.getElementById('order-list')
+    if (history)
+      for (const row of p.history) {
+        const line = document.createElement('small')
+        const status = { new: 'Нет подтверждения', paid: 'Выдано', refunded: 'Возврат' }[row.status]
+        line.textContent = [
+          new Date(row.created).toLocaleDateString('ru'),
+          catalog[row.sku]?.name || 'Товар',
+          row.price + ' ' + (p.web ? '₽' : p.service === 'Одноклассники' ? 'ОК' : 'гол.'),
+          status,
+        ].join(' · ')
+        history.append(line)
+      }
     for (const node of document.querySelectorAll('[data-cost], #price')) {
       const entry = p.offers?.[node.dataset.cost || PRODUCT]
       if (!entry) continue

@@ -573,7 +573,7 @@ test('website profile and Robokassa require a signed Result, not a return from t
   const first = s.api('web-session', { create: true })
   settings.RK_TEST_PROFILE = digest(first.key)
   const { token } = s.api('web-session', { key: first.key })
-  const details = { sku: PRODUCT, price: 99, email: 'test@example.invalid', consent: true }
+  const details = { sku: PRODUCT, price: 99, email: 'test@example.invalid', consent: true, codeSaved: true }
   assert.throws(() => s.api('checkout', { ...details, consent: false }, token))
   const { form } = s.api('checkout', details, token)
   const { InvId, Shp_order } = form
@@ -588,4 +588,100 @@ test('website profile and Robokassa require a signed Result, not a return from t
   assert.equal(s.webResult(p), 'OK' + InvId)
   assert.deepEqual(s.api('web-session', { key: first.key }).state.owned, [PRODUCT])
   assert.deepEqual(enter().state.owned, [])
+})
+
+test('VK and OK: closing new sales does not drop late settlements, reopen refunds or swap payer identities', (t) => {
+  const settings = { ...env }
+  const { s, vk, ok, tick } = setup(t, settings)
+  const each = { sku: ids[2], price: 3 }
+  const order = s.api('checkout', each, vk.token)
+  const second = s.api('checkout', { ...each, price: 21 }, ok.token)
+  s.vkCallback(vkNotice(order.item))
+  s.vkCallback(okQuote(second.item))
+  settings.VK_PAUSE_SALES = '1'
+  tick(7200000)
+  const charge = vkNotice(order.item, {
+    notification_type: 'order_status_change_test',
+    item_id: ids[2],
+    item_price: '3',
+    status: 'chargeable',
+  })
+  s.vkCallback(charge)
+  s.okCallback(okNotice(second.item))
+  assert.equal(s.api('state', {}, vk.token).reserve, 100)
+  assert.equal(s.api('state', {}, ok.token).reserve, 100)
+  assert.deepEqual(s.api('state', {}, vk.token).prices, {})
+  assert.throws(() => s.api('checkout', each, vk.token))
+  const refund = {
+    network: 'ok',
+    scope: 'test',
+    item: second.item,
+    tx: okNotice(second.item).transaction_id,
+    price: 21,
+  }
+  s.recordRefund(refund)
+  s.recordRefund(refund)
+  assert.throws(() => s.okCallback(okNotice(second.item)))
+  assert.equal(s.api('state', {}, ok.token).reserve, 0)
+})
+test('consecutive OK launches require the originally signed payer and the correct application', (t) => {
+  const { s } = setup(t)
+  for (const change of [{ vk_ok_user_id: '92' }, { vk_ok_user_id: '' }, { vk_ok_app_id: '235' }]) {
+    const params = Object.fromEntries(new URLSearchParams(launch('ok')))
+    delete params.sign
+    const raw = new URLSearchParams(Object.entries({ ...params, ...change }).sort()).toString()
+    const sign = createHmac('sha256', env.VK_SECRET).update(raw).digest('base64url')
+    assert.throws(() => s.api('session', { launch: raw + '&sign=' + sign }))
+  }
+})
+test('Yandex: explicit acknowledgement releases a durable credit after a lost consume reply; delayed duplicate stays spent', async () => {
+  const { client, pay, receipts, connect, calls, data } = yandexFixture()
+  const { consumePurchase } = pay
+  let delayed
+  pay.consumePurchase = async (token) => {
+    delayed = structuredClone(receipts[0])
+    await consumePurchase(token)
+    throw Error('response lost')
+  }
+  await connect()
+  assert.equal(await client.buy(ids[2]), false)
+  const reopened = { authorized: true, write() {} }
+  await connect(reopened)
+  assert.equal(reopened.pending, true)
+  assert.equal(reopened.reserveVerified, true)
+  assert.equal(await reopened.reconcile(), true)
+  assert.equal(data.s_order, null)
+  assert.equal(reopened.pending, false)
+  assert.equal(reopened.reserve, 100)
+  assert.equal(await reopened.withdraw(fresh()), true)
+  pay.consumePurchase = consumePurchase
+  receipts.push(delayed)
+  assert.equal(await reopened.restore(), true)
+  assert.equal(reopened.reserve, 0)
+  assert.equal(await reopened.withdraw(fresh()), false)
+  assert.deepEqual(calls, [ids[2]])
+})
+test('Yandex: reconciliation cannot release an uncredited order, a foreign same-SKU receipt or a stale wallet', async () => {
+  const { client, data, pay, receipts, connect, player } = yandexFixture()
+  pay.consumePurchase = async () => {
+    throw Error('offline')
+  }
+  await connect()
+  await client.buy(ids[2])
+  const proof = structuredClone(data.s_order)
+  receipts[0].developerPayload = 'other'
+  await client.restore()
+  assert.equal(await client.reconcile(), false)
+  receipts.length = 0
+  const { getData } = player
+  player.getData = async (keys) =>
+    keys.length === 2 ? { ...data, s_reserve: { balance: 0, seen: [] } } : getData(keys)
+  assert.equal(await client.reconcile(), false)
+  assert.deepEqual(data.s_order, proof)
+  player.getData = getData
+  delete data.s_order.credit
+  const reopened = { authorized: true, write() {} }
+  await connect(reopened)
+  assert.equal(await reopened.reconcile(), false)
+  assert.equal(reopened.pending, true)
 })
