@@ -59,7 +59,7 @@ def verify(path, app, web, signed):
     if signed:
         run('apksigner', 'verify', '--verbose', path)
     print(path.name, app, 'min 26 target 36 · 0 permissions · assets/DEX/CRC/align OK ·',
-          'test signature OK' if signed else 'UNSIGNED')
+          'signature OK' if signed else 'UNSIGNED')
 
 
 def assemble(tmp, suffix, flavor, label, env):

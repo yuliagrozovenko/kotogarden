@@ -44,6 +44,14 @@ def package():
         unique.add(sha256(data).digest())
         files['screenshots/' + photo.name] = photo
     check(len(unique) == len(screenshots), 'Есть одинаковые кадры')
+    tablets = sorted((PROMO / 'tablet').glob('*.jpg'))
+    check(3 <= len(tablets) <= 10, 'Количество кадров планшета')
+    for photo in tablets:
+        data = photo.read_bytes()
+        check(len(data) <= 5_000_000 and jpg_size(data) == (2048, 1536), 'Размер кадра ' + photo.name)
+        check(sha256(data).digest() not in unique, 'Повтор кадра планшета')
+        unique.add(sha256(data).digest())
+        files['tablet/' + photo.name] = photo
     for name, suffix in zip(APK, ['', '.preview', '.demo']):
         file = OUT / name
         web = ROOT / ('dist/rustore-demo' if suffix == '.demo' else 'dist/rustore') / 'index.html'

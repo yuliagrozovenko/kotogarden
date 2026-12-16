@@ -6,6 +6,33 @@
 
 [Тексты и графика](docs/STORE.md) · [Режимы площадок](docs/PLATFORMS.md) · [Сервер](docs/DEPLOY.md) · [Проверки](docs/QA.md) · [SHA-256](release/SHA256SUMS.txt)
 
+## Комплект по ведомости №9
+
+[Паспорт 5 маршрутов](docs/publishing/guide.md) · [64 позиции](docs/publishing/inventory.tsv) · [источники и права](docs/publishing/files/sources/rights.md) · [границы проверки](docs/publishing/files/qa/results.md).
+
+Это профиль **Котосад · ru · ПК и мобильные устройства**, не универсальный генератор других игр. Сборка формирует собственную таблицу с ответственными, статусами и подтверждающими файлами. Материалы лежат вне игровой поставки. 54 позиции подготовлены локально, в том числе черновики для согласования; 9 не применяются (нет события, инапов в выбранной версии Яндекса, отличий в медиа ОК, ТВ, внешней кассы или рекламы Android). В основной позиции RuStore намеренно нет неподписанного APK. Адрес сайта, реальные публичные ссылки на видео, поддержка, юридические данные и права требуют решения владельца. Подробности для каждой строки — в соответствующем документе.
+
+Запускать в чистой рабочей копии с Node 24, Chromium, Python 3.10+, Pillow, FFmpeg с libx264, AAC, drawtext, DejaVu Sans и ffprobe. Для Android — окружение из [инструкции](docs/RUSTORE.md). Для тестовой поставки ролики берутся отдельно, не из Git. Используйте две записи из sources/gameplay/ru переданного комплекта или из promo комплекта материалов. Приведённые выходные папки должны быть новыми.
+
+```sh
+npm ci
+npm run test:platform
+npm run verify
+npm run android:verify
+python3 -B scripts/test-publication.py -v
+bash scripts/publishing-video.sh /путь/к/двум/записям dist/clips
+python3 -B scripts/publication.py pack dist/publication --media dist/clips --draft
+python3 -B scripts/publication.py check dist/publication --draft
+node scripts/smoke-profile.mjs dist/publication
+(cd dist/publication && sha256sum -c SHA256SUMS.txt)
+```
+
+Команда pack создаёт каталог и ZIP рядом с ним, привязывает к Git SHA, сверяет содержимое, размеры и уникальность галерей, Lottie, шесть MP4 с полным декодированием, тексты и SKU. Проверяется исходный ZIP Яндекса и клиент сайта. При изменении иллюстраций отдельно выполнить node scripts/publishing-art.mjs, посмотреть все масштабы и зафиксировать графику перед сборкой. Для пустого шаблона вместо pack — python3 -B scripts/publication.py init dist/template.
+
+При известном публичном домене добавьте к pack параметр --origin с подтверждённым HTTPS-origin без пути и завершающего слеша: появятся абсолютные og:image и og:url. Никаких внешних обращений сборка не выполняет. В web/build находится только клиент, API поставляется отдельно (release/server.zip). Тест smoke-profile с путём открывает именно этот клиент с реальным локальным API и имитацией внешнего входа и платежа.
+
+Без --draft проверка откажет при отсутствии подписанного выпуска. После разрешённого подписания у издателя заново собрать чистый Android той же ревизии для сравнения, передать pack параметры --signed-apk и --certificate (независимо подтверждённый SHA-256 сертификата: 64 строчных hex-символа), при check повторить --certificate. Скрипту не нужен закрытый ключ. Он сверяет подпись, пакет, DEX, встроенный HTML, состав и содержимое с локальной сборкой. Даже строгая проверка не заменяет кабинет, правовую сверку, утверждение контента и прогоны на реальных устройствах.
+
 ## Сначала выберите вариант
 
 | Куда | Что передавать | Обязательное условие |
@@ -13,9 +40,9 @@
 | Яндекс Игры, новая игра без заказов | [yandex-ads.zip](release/yandex-ads.zip) | Облако, русский интерфейс, оба типа устройств. В этой версии нет покупок или восстановления прав |
 | Яндекс Игры, продажи приостановлены | [yandex-restore.zip](release/yandex-restore.zip) | Оставить облако, SDK платежей и прежние SKU. Восстановление и обработка чеков без открытия новых заказов |
 | Яндекс Игры, тест магазина | [yandex.zip](release/yandex.zip) | Тестовый аккаунт, облако и настроенные товары обязательны. До сверки не выпускать |
-| ВКонтакте / ОК, первый бесплатный черновик | [vk.zip](release/vk.zip) | Bridge, сохранения площадки и добровольное видео. Не заменять этим архивом серверную версию с покупателями |
+| ВКонтакте, первый бесплатный черновик (для ОК только отдельная демонстрация без серверного профиля) | [vk.zip](release/vk.zip) | Bridge, сохранения площадки и добровольное видео. Не заменять этим архивом серверную версию с покупателями |
 | VK Mini Apps, серверный контур | [vk-paid.zip](release/vk-paid.zip) | Собственный HTTPS + API, отдельный тестовый профиль. Может обслуживать обе сети на одном URL |
-| ОК через VK Mini Apps, отдельная точка входа | [ok.zip](release/ok.zip) | Только при настроенном отдельном адресе. Проверить подписанный запуск ОК и наличие поддерживаемого метода оплаты; не использовать внешний магазин |
+| ОК через VK Mini Apps, отдельная точка входа | [ok.zip](release/ok.zip) | Основной маршрут по ведомости: свой HTTPS и сервер, VK_MODE=off для нового приложения без старых оплат. Проверить подписанный запуск ОК и наличие поддерживаемого метода оплаты; не использовать внешний магазин |
 | Собственный сайт с профилями | [site.zip](release/site.zip) | Только отдельный верхнеуровневый HTTPS-сайт с API, /shop и публичными условиями |
 | Сервер для site, vk-paid или ok | [server.zip](release/server.zip) | Node 24 + закрытая SQLite вне каталога сайта. Не загружать в кабинет вместо игры |
 | Обычный статический хостинг | [web.zip](release/web.zip) | Локальная партия, без платёжного или социального SDK |
@@ -44,9 +71,9 @@
 
 ## Основания
 
-Для структуры паспорта и разделения площадок изучен пример [Realm Guardians, конкретная редакция](https://github.com/Xsenus/realm-guardians/blob/2025eb791ac5972fafed2ac5d31903e9302087d8/PUBLISHING.md). У «Котосада» отдельные идентификаторы, код, графика и хранилища. Эталон не подтверждает настройки этой игры.
+Для структуры паспорта и разделения площадок изучен пример [Realm Guardians, конкретная редакция](https://github.com/Xsenus/realm-guardians/blob/2432368f9bfcef7bf810aa37ca5732baafa772c2/PUBLISHING.md). У «Котосада» отдельные идентификаторы, код, графика и хранилища. Эталон не подтверждает настройки этой игры.
 
-- Яндекс: [черновик игры](https://yandex.ru/dev/games/doc/ru/console/add-new-game/draft), [товары](https://yandex.ru/dev/games/doc/ru/console/purchases), [покупки SDK](https://yandex.ru/dev/games/doc/ru/sdk/sdk-purchases), [профиль](https://yandex.ru/dev/games/doc/ru/sdk/sdk-player).
+- Яндекс: [события загрузки и геймплея](https://yandex.ru/dev/games/doc/ru/sdk/sdk-game-events), [черновик игры](https://yandex.ru/dev/games/doc/ru/console/add-new-game/draft), [товары](https://yandex.ru/dev/games/doc/ru/console/purchases), [покупки SDK](https://yandex.ru/dev/games/doc/ru/sdk/sdk-purchases), [профиль](https://yandex.ru/dev/games/doc/ru/sdk/sdk-player).
 - Вход на собственном сайте: [авторизация Яндекс ID](https://yandex.ru/dev/id/doc/ru/codes/code-url), [профиль Яндекс ID](https://yandex.ru/dev/id/doc/ru/user-information), [VK ID SDK](https://github.com/VKCOM/vkid-web-sdk).
 - VK Mini Apps и ОК: [Bridge](https://github.com/VKCOM/vk-bridge), [совместимость ОК](https://apiok.ru/apps/vk), [подтверждение платежа ОК](https://apiok.ru/dev/methods/rest/callbacks/callbacks.payment).
 - Robokassa: [параметры оплаты](https://docs.robokassa.ru/ru/pay-interface), [уведомления и перенаправления](https://docs.robokassa.ru/ru/notifications-and-redirects).

@@ -68,7 +68,10 @@ async function open(
       window.YaGames={init:async()=>({
         environment:{i18n:{get lang(){calls.push('lang');return '${mode === 'yandex' ? 'ru' : 'en'}'}}},
         on:(k,fn)=>window.events[k]=fn,
-        features:{LoadingAPI:{ready:()=>calls.push('ready')},GameplayAPI:{start:()=>calls.push('start'),stop:()=>calls.push('stop')}},
+        features:{LoadingAPI:{ready:()=>{
+          const board=document.querySelector('#game')
+          calls.push(!board.hidden && !board.inert && document.querySelector('#loading').hidden ? 'ready' : 'premature')
+        }},GameplayAPI:{start:()=>calls.push('start'),stop:()=>calls.push('stop')}},
         auth:{openAuthDialog:async()=>{if(window.cancelLogin)throw new Error('Cancel');localStorage.auth='true'}},
         getPlayer:async()=>({getUniqueID:()=>localStorage.auth?'123':'guest',getName:()=>'Кира',
           isAuthorized:()=>!!localStorage.auth,
@@ -102,6 +105,11 @@ async function open(
   await page.waitForSelector('#game')
   assert.equal(await page.locator('canvas').getAttribute('data-mode'), flat ? 'canvas' : 'webgl')
   await page.waitForTimeout(500)
+  if (mode === 'vk') {
+    assert.equal(await page.textContent('[data-act=resume]'), 'Играть')
+    assert.ok(await page.isVisible('[data-act=rules]'))
+    await page.click('[data-act=resume]')
+  }
   return page
 }
 async function checkCompact(
@@ -912,13 +920,21 @@ try {
     const p = await open(mode, { flat: true })
     if (mode !== 'vk') {
       const calls = await p.evaluate(() => window.calls)
-      assert.ok(calls.includes('ready') && calls.includes('start'))
+      assert.deepEqual(
+        calls.filter((s) => ['ready', 'premature', 'start', 'stop'].includes(s)),
+        ['ready', 'start']
+      )
       assert.equal(calls[0], 'lang')
       assert.equal(await p.getAttribute('html', 'lang'), 'ru')
       assert.equal(calls.includes('payments'), mode !== 'yandex-ads')
+      await p.evaluate(() => window.dispatchEvent(new Event('blur')))
+      assert.ok(await p.locator('#game').evaluate((el) => el.inert))
       await p.evaluate(() => window.events.game_api_pause())
+      await p.evaluate(() => window.dispatchEvent(new Event('focus')))
       assert.ok(await p.locator('#game').evaluate((el) => el.inert))
       await p.evaluate(() => window.events.game_api_resume())
+      assert.ok(!(await p.locator('#game').evaluate((el) => el.inert)))
+      assert.deepEqual(await p.evaluate(() => window.calls.slice(-2)), ['stop', 'start'])
       await p.click(tiles + '[aria-disabled=false]:visible')
       await p.click('#settings')
       await p.evaluate(() => (window.cancelLogin = true))
@@ -1002,6 +1018,18 @@ try {
   console.log('VK: UpdateConfig on launch, UpdateInsets on rotation and reset, settings OK')
   await vk.click('#settings')
   assert.match(await vk.textContent('#account'), /ВКонтакте/)
+  await vk.click(act('resume'))
+  await vk.locator('.targets button[aria-disabled=false]:visible').first().tap()
+  await vk.waitForFunction(() => document.querySelector('.slot')?.childElementCount > 0)
+  await vk.reload()
+  assert.equal(await vk.textContent(act('resume')), 'Продолжить')
+  await vk.click(act('resume'))
+  assert.ok(
+    await vk
+      .locator('.slot')
+      .first()
+      .evaluate((el) => el.childElementCount > 0)
+  )
   await vk.close()
   for (const n of [46, 95, LEGACY_LEVELS, 495, LEVELS]) {
     const seed = { ...fresh(), stars: Array(n - 1).fill(3), run: start(n), coins: n === LEVELS ? 99999 : 100 }

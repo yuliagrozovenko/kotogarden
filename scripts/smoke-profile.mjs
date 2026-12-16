@@ -11,6 +11,15 @@ import { launchBrowser } from './browser.mjs'
 
 // Оба архива проверяются как поставлены. Поставщика заменяет перехват; сетевых вызовов наружу нет.
 const files = unzipSync(await readFile('release/site.zip'))
+const publication = process.argv[2]
+if (publication) {
+  for (const name of [...Object.keys(files), 'favicon.png', 'icon.png', 'social.jpg']) {
+    const data = await readFile(join(publication, 'web/build', name))
+    if (name !== 'index.html' && Object.hasOwn(files, name)) assert.deepEqual(data, Buffer.from(files[name]))
+    files[name] = data
+  }
+  console.log('Проверяется клиент из web/build комплекта публикации')
+}
 const backend = unzipSync(await readFile('release/server.zip'))
 const folder = await mkdtemp(join(tmpdir(), 'kotogarden-server-'))
 const browser = await launchBrowser()
@@ -62,6 +71,8 @@ try {
         css: 'text/css',
         webp: 'image/webp',
         svg: 'image/svg+xml',
+        jpg: 'image/jpeg',
+        png: 'image/png',
         woff2: 'font/woff2',
       }[name.split('.').pop()] || 'application/octet-stream'
     )
@@ -114,6 +125,28 @@ try {
     }
     const profile = p.locator('.boutique strong').filter({ hasText: 'Профиль сайта' })
     await p.goto(base + '/')
+    if (publication) {
+      assert.equal(await p.title(), 'Котосад')
+      assert.equal(await p.locator('meta[property="og:title"]').getAttribute('content'), 'Котосад')
+      assert.equal(await p.locator('link[rel="apple-touch-icon"]').getAttribute('href'), './icon.png')
+      assert.deepEqual(
+        await p.evaluate(() =>
+          Promise.all(
+            ['favicon.png', 'icon.png', 'social.jpg'].map(async (name) => {
+              const img = new Image()
+              img.src = './' + name
+              await img.decode()
+              return [img.naturalWidth, img.naturalHeight]
+            })
+          )
+        ),
+        [
+          [32, 32],
+          [512, 512],
+          [1200, 630],
+        ]
+      )
+    }
     await shop()
     if (device === 'first') {
       await Promise.all([p.waitForEvent('load'), click('create')])

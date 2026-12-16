@@ -63,11 +63,30 @@ export async function yandex(window, paid, pause) {
   platform.service = 'Яндекс Игры'
   sdk.on?.('game_api_pause', () => pause('sdk', true))
   sdk.on?.('game_api_resume', () => pause('sdk', false))
-  platform.ready = () => sdk.features?.LoadingAPI?.ready()
-  platform.gameplay = (active) => {
+  // Потеря фокуса не всегда скрывает вкладку. Возврат не должен снимать паузу SDK или рекламы.
+  window.addEventListener?.('blur', () => pause('focus', true))
+  window.addEventListener?.('focus', () => pause('focus', false))
+  let ready = false
+  let active = false
+  const report = () => {
     const api = sdk.features?.GameplayAPI
     if (active) api?.start()
     else api?.stop()
+  }
+  platform.gameplay = (next) => {
+    active = next
+    if (ready) report()
+  }
+  // Дожидаемся кадра с уже доступным полем. До ready не отправляем ни start, ни stop.
+  const firstFrame = () => {
+    if (ready) return
+    sdk.features?.LoadingAPI?.ready()
+    ready = true
+    if (active) report()
+  }
+  platform.ready = () => {
+    if (window.requestAnimationFrame) window.requestAnimationFrame(firstFrame)
+    else firstFrame()
   }
   if (sdk.adv?.showRewardedVideo) {
     platform.ad = () =>
