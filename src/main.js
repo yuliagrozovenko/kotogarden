@@ -79,6 +79,7 @@ function sync() {
   $('game').inert = !!pauses.size
   modal.inert = !!pauses.size
 }
+// Возврат фокуса снимает лишь свою причину паузы: реклама или скрытая вкладка могут всё ещё держать игру.
 function pause(source, value) {
   if (value) pauses.add(source)
   else pauses.delete(source)

@@ -80,7 +80,7 @@ export function createOrders({
       .sort()
       .map((k) => k + '=' + data[k])
       .join('')
-    // VK's notification protocol specifies MD5 of sorted pairs plus the app secret.
+    // Здесь формат уведомления задаёт VK: сортированные пары и секрет приложения, затем MD5.
     const expected = createHash('md5')
       .update(input + secret)
       .digest('hex')

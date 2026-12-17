@@ -113,7 +113,7 @@ function shuffled(values, rand) {
   return copy
 }
 
-// Rows use half-tile offsets between floors. Every tile knows which pieces cover it.
+// Сдвиг между этажами равен половине плитки: верхняя плитка может закрывать несколько нижних.
 const base = [5, 7, 7, 7, 5]
 const shapes = [
   [base, [4, 4]],
@@ -196,7 +196,7 @@ export function layoutForRun(run) {
 }
 
 function link(cells) {
-  // Only trim from the top, so a lower tile never disappears under a floating one.
+  // Для кратности трём снимаем только верхние плитки: иначе получится висящий в воздухе этаж.
   while (cells.length % 3) cells.pop()
   cells.forEach((cell) => {
     cell.above = []
@@ -250,15 +250,15 @@ export function layout(level, flowers = true) {
   link(cells)
   const { ice, gate, bloom } = traits(level)
   if (ice || gate || bloom) {
-    // Place locks after the key in the constructive solution. Frost starts
-    // beyond a whole batch of three matches per step, on bottom tiles only.
+    // Преграду ставим после ключа в заведомо проходимом порядке. Для льда выбираем нижние
+    // плитки достаточно далеко от старта, чтобы игрок успел собрать нужные тройки.
     const path = route(
       cells.map(() => 0),
       cells,
       dealRandom(level, 0)
     )
     if (bloom && flowers) {
-      // Buds always precede the vine in the constructive solution.
+      // На гарантированном пути каждый бутон должен быть доступен до связанной с ним лозы.
       const count = difficulty < 30 ? 2 : difficulty < 90 ? 3 : 4
       for (let j = 0; j < count; j++) cells[path[1 + j * 2]].bud = true
       const buds = path.filter((i) => cells[i].bud)
@@ -305,8 +305,8 @@ export function free(cells, board, i) {
   return board[i] >= 0 && !cells[i].above.some((n) => board[n] >= 0)
 }
 
-// Deal along a top-down removal path. Finish partial tray groups first. Each
-// subsequent batch interleaves at most three triples (at most six waiting).
+// Уровень и номер перемешивания определяют один и тот же путь снятия сверху вниз.
+// Раздача сначала дополняет лоток, затем чередует до трёх троек: ожидать будут не более шести плодов.
 const dealRandom = (level, mixes) => rng(Math.imul(level, 7919) + Math.imul(mixes, 104729))
 function route(board, cells, random) {
   const work = board.slice()
@@ -493,7 +493,7 @@ export function complete(save) {
       : ['magic', 'undo', 'shuffle'][(run.level / 5) % 3]
     save.boosters[gift]++
   }
-  // The flower collection is independent of stars and can be earned on replay.
+  // Цветок можно подобрать при повторном прохождении, даже если рекорд по звёздам не изменился.
   const bouquet = !!(run.bouquet && !daily && !save.flowers?.includes(run.level))
   if (bouquet) {
     ;(save.flowers ??= []).push(run.level)

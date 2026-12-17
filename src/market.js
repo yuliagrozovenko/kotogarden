@@ -93,8 +93,8 @@ export async function connectYandexStore(
       w.balance += catalog[productID].amount
     }
     if (w.seen.length > 1800 || !Number.isSafeInteger(w.balance)) throw Error('Wallet limit')
-    // The platform may return a cached wallet after a failed network write.
-    // Always confirm the save before consuming, even on a retry.
+    // После сетевого сбоя площадка может вернуть кэш кошелька. Даже при повторе
+    // сначала подтверждаем запись начисления и только потом погашаем чек.
     const update = { [walletKey]: w }
     // Сохраняем связь именно этого заказа с начислением до необратимого погашения.
     if (match) update[orderKey] = { ...order, credit: fingerprint }

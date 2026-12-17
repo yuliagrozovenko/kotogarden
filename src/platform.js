@@ -205,8 +205,8 @@ export async function vk(bridge, query, pause) {
   platform.service = ok ? 'Одноклассники' : 'ВКонтакте'
   platform.authorized = /^[1-9]\d*$/.test(uid)
   platform.identity = (ok ? 'ok_' : 'vk_') + (platform.authorized ? uid : 'guest')
-  // Opening the mini app already supplies a platform session. Reading the
-  // display name is optional, never used to verify payments or saved progress.
+  // Запуск мини-приложения уже задаёт сессию. Имя нужно только для интерфейса:
+  // отказ делиться им не отменяет сохранение и не подтверждает оплату.
   platform.profile = async () => {
     const info = await limit(bridge.send('VKWebAppGetUserInfo'))
     if (!info?.first_name) return false
@@ -345,7 +345,7 @@ function retainsProgress(remote, local) {
   )
 }
 
-// Writes are serialized. While one is in flight, only retain the latest state.
+// Пока идёт запись, оставляем только последний снимок. Параллельные записи могут поменять их порядок.
 export function storage(platform) {
   const localKey = key + ':' + platform.identity
   const legacyLocalKey = legacyKey + ':' + platform.identity
@@ -400,7 +400,7 @@ export function storage(platform) {
       : platform.remote || fresh()
   if (platform.server && platform.remote && local && platform.revision !== local.serverRevision) local = null
   if (platform.server && platform.remote) {
-    // Retain a newer offline snapshot only if its base revision still matches.
+    // Берём более свежую локальную партию лишь пока её базовая ревизия соответствует серверной.
     if (!local || platform.revision !== local.serverRevision) state = structuredClone(platform.remote)
   }
   if (reread) state = forceRemote ? structuredClone(confirmed) : rereadFallback
@@ -452,7 +452,7 @@ export function storage(platform) {
       if (platform.server && !disposed) cache()
       retries = 0
     } catch {
-      // A newer snapshot supersedes this one. Stop retrying an offline service after two retries.
+      // Новый снимок замещает старый. При недоступном сервисе очередь делает не более двух повторов.
       if (!pending) {
         pending = next
         retries++

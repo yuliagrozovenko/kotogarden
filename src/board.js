@@ -115,7 +115,7 @@ function texture(canvas) {
   return map
 }
 
-// The beveled sidewall slopes towards the player in orthographic projection.
+// В ортографической проекции наклон грани к игроку сохраняет видимую толщину плитки.
 function tileGeometry() {
   const shape = new THREE.Shape()
   const a = 0.431,
@@ -202,7 +202,7 @@ function webGL(canvas, faces, context) {
   }
 }
 
-// Some in-app browsers disable WebGL. Use the same board, input and textures.
+// При недоступном WebGL меняется только отрисовка: раскладка, текстуры и управление те же.
 function flat(canvas, faces) {
   const ctx = canvas.getContext('2d')
   return (items) => {
