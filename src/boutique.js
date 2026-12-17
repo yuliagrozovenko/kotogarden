@@ -160,6 +160,14 @@ export function boutique({ sdk: p, save, actions, button, run, redraw, store }) 
     p.restore
   )
     body += '<small>Для восстановления войдите с Яндекс ID через меню.</small>'
+  if (p.pendingItems?.length) {
+    for (const id of p.pendingItems)
+      if (catalog[id])
+        body +=
+          '<small role="status">«' +
+          catalog[id].name +
+          '»: ждём подтверждения площадки. Не оплачивайте повторно. Нажмите «Восстановить покупки»; если статус не меняется, обратитесь в поддержку.</small>'
+  }
   if (p.pending) {
     if (p.orderStatus === 'credited') body += '<small>Валюта зачислена. Ждём подтверждения площадки.</small>'
     body +=
@@ -180,7 +188,12 @@ export function boutique({ sdk: p, save, actions, button, run, redraw, store }) 
     if (history)
       for (const row of p.history) {
         const line = document.createElement('small')
-        const status = { new: 'Нет подтверждения', paid: 'Выдано', refunded: 'Возврат' }[row.status]
+        const status = {
+          new: 'Нет подтверждения',
+          paid: 'Выдано',
+          declined: 'Отклонено',
+          refunded: 'Возврат',
+        }[row.status]
         line.textContent = [
           new Date(row.created).toLocaleDateString('ru'),
           catalog[row.sku]?.name || 'Товар',

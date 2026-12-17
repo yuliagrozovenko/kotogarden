@@ -963,6 +963,30 @@ try {
       await p.click(act('ad'))
       await p.waitForFunction(() => window.saved?.coins === 140)
       assert.equal(await p.evaluate(() => window.calls.includes('payments')), mode !== 'yandex-ads')
+      if (mode === 'yandex-ads') {
+        // Передаём в новый профиль только то, что SDK получил через setData.
+        const saved = await p.evaluate(() => window.saved)
+        const mobile = await browser.newContext({ hasTouch: true })
+        await mobile.addInitScript((data) => {
+          window.account = { kotogarden_v2: data }
+          localStorage.auth = 'true'
+        }, saved)
+        const second = await open('yandex-ads', {
+          flat: true,
+          context: mobile,
+          viewport: { width: 360, height: 640 },
+        })
+        for (const step of ['открытие', 'перезапуск']) {
+          if (step === 'перезапуск') await second.reload()
+          await second.waitForSelector('#game')
+          assert.equal(await second.textContent('#level'), 'Уровень 2')
+          assert.equal(await second.textContent('#coins'), '140')
+          assert.equal(await second.locator('.filled').count(), 0)
+          assert.equal(await second.evaluate(() => window.calls.includes('payments')), false)
+        }
+        await mobile.close()
+        console.log('Yandex ads: isolated mobile context + reload, level 2, 140 coins, no payments API OK')
+      }
     } else {
       await p.click('#settings')
       assert.match(await p.textContent('#account'), /Одноклассники/)

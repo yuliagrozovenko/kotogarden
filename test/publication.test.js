@@ -187,3 +187,33 @@ test('Robokassa: wrong amount rejected, late test result after pause, restore, r
   assert.ok(!JSON.stringify(db.prepare('SELECT * FROM payments').all()).includes(options.email))
   db.close()
 })
+
+test('Публичные условия, поддержка и политика: GET и HEAD без профиля и согласия на покупки', async (t) => {
+  const server = application({
+    ...settings,
+    WEB_SUPPORT: 'Связь <без кода>',
+    WEB_PRIVACY: 'Правила & данные',
+    WEB_TERMS: 'Условия игры',
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const base = 'http://127.0.0.1:' + server.address().port
+  for (const [key, expected] of [
+    ['terms', 'Условия игры'],
+    ['privacy', 'Правила &amp; данные'],
+    ['support', 'Связь &lt;без кода&gt;'],
+    ['shop', 'Продажи сейчас закрыты'],
+  ]) {
+    const page = await fetch(base + '/' + key)
+    const head = await fetch(base + '/' + key, { method: 'HEAD' })
+    const contents = await page.text()
+    assert.equal(page.status, 200)
+    assert.equal(head.status, 200)
+    assert.ok(contents.includes(expected))
+    assert.equal(await head.text(), '')
+    assert.equal(Number(head.headers.get('content-length')), Buffer.byteLength(contents))
+    assert.equal(head.headers.get('cache-control'), 'no-store')
+    assert.equal(page.headers.get('set-cookie'), null)
+  }
+})

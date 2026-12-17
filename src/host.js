@@ -179,6 +179,7 @@ export async function host(p, bridge, params, readSave) {
     p.history = s.history
     p.reserve = s.reserve
     p.test = s.test
+    p.pendingItems = ids.filter((id) => s.pendingItems?.includes(id))
     p.pending = s.pending
     const unit = web ? '₽' : s.network === 'ok' ? 'ОК' : null
     const offers = ids
@@ -195,7 +196,7 @@ export async function host(p, bridge, params, readSave) {
   update(state)
   p.restore = async () => {
     update(await api('state'))
-    return !p.pending
+    return !p.pending && !p.pendingItems?.length
   }
   p.buy = async (id = PRODUCT, details = {}) => {
     const offer = p.offers[id]

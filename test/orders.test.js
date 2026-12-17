@@ -45,11 +45,26 @@ test('VK проверяет подпись, среду, цену, повторн
   assert.ok(status({ ...order, item_price: '15e0' }).error)
   assert.ok(status({ ...order, receiver_id: '88' }).error)
   assert.equal(check(), false)
-  const first = status(order)
+  const closed = {
+    network: 'vk',
+    scope: 'test',
+    app: appId,
+    order: '5748',
+    receiver: '56',
+    price: 15,
+    sku: item.item,
+  }
+  assert.throws(() => server.recordTerminal({ ...closed, price: 16 }))
+  assert.deepEqual(server.recordTerminal(closed), server.recordTerminal(closed))
+  assert.ok(status(order).error)
+  assert.equal(check(), false)
+  assert.ok(send('get_item_test', { ...item, order_id: '5749' }).response)
+  const replacement = (data) => send('order_status_change_test', { ...data, order_id: '5749' })
+  const first = replacement(order)
   assert.equal(check(), true)
-  assert.deepEqual(status(order), first)
-  status({ ...order, status: 'refunded' })
-  status(order)
+  assert.deepEqual(replacement(order), first)
+  replacement({ ...order, status: 'refunded' })
+  replacement(order)
   assert.equal(check(), false)
 })
 test('VK Bridge не выдаёт товар без серверного подтверждения', async (t) => {

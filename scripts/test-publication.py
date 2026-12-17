@@ -73,6 +73,55 @@ class Publication(TestCase):
         with self.assertRaisesRegex(ValueError, 'yandex/ru/mobile'):
             pub.slots(self.root)
 
+    def test_export_masks(self):
+        for name in ['terms-old.md','terms.','terms.md','privacy.EN','A.JpG','other.HTML','zero.png']:
+            (self.root / name).write_bytes(b'' if name == 'zero.png' else b'fixture')
+        self.assertEqual([x.name for x in pub.matching(self.root,'terms.*')], ['terms.md'])
+        self.assertEqual([x.name for x in pub.matching(self.root,'privacy.*')], ['privacy.EN'])
+        self.assertEqual([x.name for x in pub.matching(self.root,'*.{jpg,jpeg,png}')], ['A.JpG'])
+        self.assertEqual([x.name for x in pub.matching(self.root,'*.html')], ['other.HTML'])
+
+    def test_preflight_names(self):
+        folder=self.root / 'not-a-slot'
+        folder.mkdir()
+        old=self.root / 'inventory.tsv'
+        old.write_text('previous')
+        for n in ['.env','.env.sample','foo.p12','foo.PFX','foo.JkS','foo.keystore','foo.DpApi','foo.key','foo.PEM']:
+            file=folder/n
+            file.write_bytes(b'placeholder')
+            with self.assertRaisesRegex(ValueError,'Закрытый файл'):
+                pub.check(self.root,None,True)
+            file.unlink()
+            path=folder/'media.zip'
+            with ZipFile(path,'w') as z:
+                z.writestr('folder/'+n,b'placeholder')
+            with self.assertRaisesRegex(ValueError,'внутри архива'):
+                pub.check(self.root,None,True)
+            path.unlink()
+        self.assertEqual(old.read_text(),'previous')
+
+    def test_separate_delivery(self):
+        for name in ['yandex/build/game.zip','vk/card.md','ok/card.md','web/build/index.html',
+                     'ok/payments.md','vk/launch.md','rustore/technical.md','ok/arbitrary.txt','vk/icons/debug.png','yandex/ru/desktop/other.jpg','web/build/debug.js','rustore/card.md','qa/private-note.md','sources/art/source.svg','web/deploy.md']:
+            if name.endswith('.zip'):
+                (self.root/'yandex/build').mkdir(parents=True)
+                with ZipFile(self.root/name,'w') as bundle:
+                    bundle.writestr('index.html', 'ok')
+            else:
+                pub.put(self.root,name,'export fixture')
+        with TemporaryDirectory() as destination:
+            out=Path(destination)/'transfer'
+            pub.export_channels(self.root,out,None)
+            self.assertEqual(len(list(out.glob('*.zip'))),5)
+            for channel,private in [('ok','payments.md'),('vk','launch.md'),('yandex','ru/desktop/other.jpg')]:
+                with ZipFile(out/(channel+'-files.zip')) as pack:
+                    self.assertNotIn(private,pack.namelist())
+                    self.assertFalse(any('arbitrary' in n or 'debug' in n for n in pack.namelist()))
+            with ZipFile(out/'web-files.zip') as site:
+                self.assertEqual(site.namelist(),['index.html'])
+            with ZipFile(out/'rustore-materials-only.zip') as store:
+                self.assertEqual(store.namelist(),['card.md'])
+
     def test_integrity(self):
         pub.put(self.root, 'ok/card.md', 'текст')
         with self.assertRaises(ValueError):

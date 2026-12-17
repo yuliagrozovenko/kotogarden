@@ -77,13 +77,46 @@ def rows():
     require(len(seen) == 64, 'Ожидалось 64 позиции инвентаризации')
 
 
+REF = 'da4f57acb43af3461f4304b339389a6ca3fbf1ee'
+PRIVATE = re.compile(r'(?:^|/)(?:\.env(?:\.[^/]*)?|[^/]+\.(?:p12|pfx|jks|keystore|dpapi|key|pem))$', re.I)
+
+
+def preflight(root):
+    # Проверяем названия до чтения файлов и до записи любого отчёта.
+    for p in root.rglob('*'):
+        require(not p.is_symlink(), 'Ссылка в комплекте')
+        if not p.is_file():
+            continue
+        require(not PRIVATE.search(p.relative_to(root).as_posix()), 'Закрытый файл в комплекте')
+        if p.suffix.lower() in {'.zip', '.apk', '.aab'}:
+            with ZipFile(p) as arc:
+                for name in arc.namelist():
+                    require(not PRIVATE.search(name.replace(chr(92), '/')), 'Закрытый файл внутри архива')
+
+
+def matching(root, pattern):
+    folder, mask = (root / pattern).parent, Path(pattern).name
+    stem, brace, tail = mask.partition('{')
+    masks = [stem + ext for ext in tail.rstrip('}').split(',')] if brace else [mask]
+    def accepted(name, m):
+        if m == '*':
+            return True
+        if m.startswith('*.'):
+            return name.lower().endswith(m[1:].lower()) and len(name) > len(m) - 1
+        if m.endswith('.*'):
+            return name.startswith(m[:-1]) and len(name) > len(m) - 1
+        return name == m
+    if not folder.is_dir():
+        return []
+    return sorted(p for p in folder.iterdir() if p.is_file() and not p.is_symlink() and
+                  not p.name.startswith('.') and p.stat().st_size and any(accepted(p.name, m) for m in masks))
+
+
 def slots(root, signed=False):
     lines = ['channel\trule\tpath\tmin\tcheck\towner\tstatus\tevidence\tsaved_after_refresh\tprocessed_and_reviewed']
     counts = Counter()
     for pattern, item in rows():
-        stem = pattern.split('{')[0]
-        suffixes = pattern.split('{')[1][:-1].split(',') if '{' in pattern else ['']
-        matches = sorted(p for ext in suffixes for p in root.glob(stem + ext) if p.is_file())
+        matches = matching(root, pattern)
         reason = next((v for k, v in OMIT.items() if pattern.startswith(k)), '')
         if reason or (not signed and pattern.startswith(BLOCK)):
             require(not matches, 'Лишний материал: ' + pattern)
@@ -103,9 +136,10 @@ def slots(root, signed=False):
 def client(path):
     with ZipFile(path) as z:
         names = z.namelist()
-        require(len(names) == len(set(names)) and names.count('index.html') == 1, f'{path}: index/дубли')
+        require(len(names) == len({n.casefold() for n in names}) and names.count('index.html') == 1, f'{path}: index/дубли')
         require(sum(x.file_size for x in z.infolist()) <= 100_000_000, 'Размер до сжатия')
         for n in names:
+            require(not PRIVATE.search(n.replace(chr(92), '/')), 'Закрытый файл внутри архива')
             require(re.fullmatch(r'[A-Za-z0-9_./-]+', n) and not n.startswith(('/', '.'))
                     and not {'', '.', '..'}.intersection(n.split('/'))
                     and Path(n).suffix.lower() in {'.txt', '.html', '.woff2', '.js', '.css', '.webp', '.svg', '.png', '.jpg'}
@@ -311,6 +345,38 @@ def validate_media(root):
     print(f'{len(dims)} изображений, Lottie, {len(VIDEOS)} MP4: размеры, дорожки и декодирование OK')
 
 
+def media_register(root):
+    from PIL import Image
+    out = ['path\tlang\tdevice\twidth\theight\tseconds\taudio\tSHA256\tupload\treopened_UTC']
+    for p in sorted(root.rglob('*')):
+        name = p.relative_to(root).as_posix()
+        if not p.is_file() or name.split('/')[0] not in {'yandex', 'vk', 'ok', 'rustore', 'web', 'commerce'}:
+            continue
+        suffix = p.suffix.lower()
+        if suffix == '.mp4':
+            d = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-show_streams',
+                       '-show_format', '-of', 'json', p]))
+            v = next(x for x in d['streams'] if x['codec_type'] == 'video')
+            w, h = v['width'], v['height']
+            dur = d['format']['duration']
+            audio = ','.join(x['codec_name'] for x in d['streams'] if x['codec_type'] == 'audio') or 'нет'
+        elif suffix in {'.jpg', '.jpeg', '.png', '.webp'}:
+            with Image.open(p) as im:
+                w, h = im.size
+            dur = audio = 'не применяется'
+        elif name == 'vk/launch/animated.json':
+            v = json.loads(p.read_text('utf8'))
+            w, h, dur, audio = v['w'], v['h'], str((v['op']-v['ip'])/v['fr']), 'нет'
+        else:
+            continue
+        device = ('планшет' if '/tablet/' in name else 'телефон' if any(x in name for x in
+                  ['mobile', '9x16', '/phone/']) else 'ПК' if any(x in name for x in ['desktop','16x9'])
+                  else 'общий')
+        out.append('\t'.join(map(str, (name, 'ru', device, w, h, dur, audio, digest(p),
+                                  'не загружено', 'не проверено'))))
+    return '\n'.join(out) + '\n'
+
+
 def verify_apk(p, cert):
     from android_apk import verify
     require(re.fullmatch('[a-f0-9]{64}', cert or ''), 'Не указан SHA-256 сертификата издателя')
@@ -328,6 +394,7 @@ def verify_apk(p, cert):
 
 
 def manifest(root):
+    preflight(root)
     lines = []
     for p in sorted(root.rglob('*')):
         require(not p.is_symlink(), 'Символическая ссылка: ' + str(p))
@@ -335,7 +402,7 @@ def manifest(root):
             name = p.relative_to(root).as_posix()
             require(p.stat().st_size and re.fullmatch(r'[\w./-]+', name, re.ASCII)
                     and not name.startswith('.') and '/.' not in name
-                    and p.suffix in {'.md', '.tsv', '.txt', '.zip', '.apk', '.mp4', '.jpg', '.png', '.svg',
+                    and p.suffix.lower() in {'.md', '.tsv', '.txt', '.zip', '.apk', '.mp4', '.jpg', '.png', '.svg',
                                      '.webp', '.html', '.mjs', '.js', '.css', '.woff2', '.json', '.sh'}, name)
             lines.append(digest(p) + '  ' + name)
     return '\n'.join(lines) + '\n'
@@ -343,11 +410,14 @@ def manifest(root):
 
 def check(root, cert, draft):
     require(root.is_dir() and not root.is_symlink(), 'Нужна папка публикации')
+    preflight(root)
     require((root / 'SHA256SUMS.txt').read_text('ascii') == manifest(root), 'Состав или SHA-256 не совпадает')
     meta = json.loads((root / 'build.json').read_text('utf8'))
     require(meta['tree'] == git('rev-parse', 'HEAD^{tree}') and meta['commit'] == git('rev-parse', 'HEAD'),
             'Другая ревизия Git')
+    require(meta['reference'] == REF, 'Устаревшая инструкция')
     require(meta['certificate'] == cert, 'Сверьте отпечаток с независимым источником издателя')
+    require((root / 'qa/media.tsv').read_text('utf8') == media_register(root), 'Изменилась ведомость медиа')
     inv, counts = slots(root, bool(cert))
     require((root / 'inventory.tsv').read_text('utf8') == inv, 'Изменён состав ведомости')
     require((root / 'commerce/products.tsv').read_text('utf8') == catalog(), 'SKU не совпадают')
@@ -380,11 +450,53 @@ def check(root, cert, draft):
         raise ValueError('rustore/build: требуется подписанный APK и подтверждённый сертификат издателя')
 
 
+# Передачу в магазин делает издатель по полям; это не автоматическая подача.
+def export_channels(root, destination, cert):
+    from zipfile import ZIP_DEFLATED
+    require(not destination.exists(), 'Нужна новая папка каналов')
+    preflight(root)
+    destination.mkdir(parents=True)
+    # Явные разрешённые имена: новый внутренний файл рядом с карточкой не станет публичным.
+    ya = {'build/game.zip','ru/card.md','common/icon.png','common/cover.png','common/maskable.png',
+          'common/hero-desktop.jpg','common/hero-mobile.jpg'}
+    ya.update(n.removeprefix('yandex/') for n in VIDEOS.values() if n.startswith('yandex/'))
+    ya.update('ru/desktop/%02d-%s.jpg' % (i,n) for i,n in enumerate(
+              ['gameplay','level-46','level-95','level-180','level-500'],1))
+    ya.update('ru/mobile/%02d-%s.jpg' % (i,n) for i,n in enumerate(['mobile','mobile-241','mobile-500'],1))
+    vk = {'build/vk.zip','card.md','launch/animated.json','launch/launch-96.png','attachments/records.jpg',
+          'images/snippet-1120.png','icons/universal-576.png','icons/catalog-278.png','icons/small-150.png',
+          'icons/favicon-32.png','video/promo.mp4','video/highlight.mp4'}
+    vk.update('screenshots/%02d-level-%d.jpg' % (i,n) for i,n in enumerate([1,46,95,180,500],1))
+    ru = {'card.md','faq.md','legal/privacy.md','listing.json','icon.png'}
+    if cert:
+        ru.add('build/kotogarden.apk')
+    for section, source in [('phone','screenshots'),('tablet','tablet')]:
+        ru.update(section + '/' + p.name for p in (PROMO / 'rustore' / source).glob('*.jpg'))
+    allowed = {'yandex': ya, 'vk':vk, 'ok':{'build/ok.zip','card.md'},
+               'web': set(client(REL/'site.zip')) | {'favicon.png','icon.png','social.jpg'},'rustore':ru}
+    records = []
+    for channel, permitted in allowed.items():
+        name = channel + ('-materials-only' if channel == 'rustore' and not cert else '-files') + '.zip'
+        path = destination / name
+        base = root / ('web/build' if channel == 'web' else channel)
+        chosen = [base / n for n in sorted(permitted) if (base / n).is_file()]
+        require(chosen and all(not PRIVATE.search(f.name) for f in chosen), channel)
+        with ZipFile(path, 'x', compression=ZIP_DEFLATED, compresslevel=1) as archive:
+            for f in chosen:
+                n = f.relative_to(root / ('web/build' if channel == 'web' else channel)).as_posix()
+                archive.writestr(ZipInfo(n), f.read_bytes())
+        with ZipFile(path) as archive:
+            require(not archive.testzip() and len(archive.namelist()) == len(chosen), channel)
+        records.append(digest(path) + '  ' + name)
+    put(destination,'SHA256SUMS.txt','\n'.join(records) + '\n')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['init', 'pack', 'check'])
+    parser.add_argument('action', choices=['init', 'pack', 'check', 'export'])
     parser.add_argument('directory', type=Path)
     parser.add_argument('--media', type=Path)
+    parser.add_argument('--output', type=Path, help='новый каталог пяти архивов для export')
     parser.add_argument('--origin', default='')
     parser.add_argument('--draft', action='store_true', help='допустить только известный пропуск подписанного APK')
     parser.add_argument('--signed-apk', type=Path)
@@ -392,8 +504,11 @@ def main():
     args = parser.parse_args()
     root = args.directory
     cert = args.certificate
-    if args.action == 'check':
+    if args.action in {'export','check'}:
         check(root, cert, args.draft)
+        if args.action == 'export':
+            require(args.output, 'Укажите --output для пяти архивов')
+            export_channels(root, args.output, cert)
         return
     require(not root.exists() and not root.is_symlink(), 'Укажите новую папку: результаты не перезаписываются')
     if args.action == 'pack':
@@ -413,10 +528,12 @@ def main():
     if cert:
         put(root, 'rustore/build/kotogarden.apk', args.signed_apk)
     meta = {'commit': git('rev-parse', 'HEAD'), 'tree': git('rev-parse', 'HEAD^{tree}'),
-            'reference': '2432368f9bfcef7bf810aa37ca5732baafa772c2', 'origin': args.origin, 'certificate': cert,
+            'reference': REF, 'origin': args.origin, 'certificate': cert,
             'createdUTC': datetime.now(timezone.utc).isoformat(), 'languages': ['ru'], 'devices': ['desktop', 'mobile']}
     put(root, 'build.json', json.dumps(meta, indent=2) + '\n')
     gather(root, args.media, args.origin)
+    preflight(root)
+    put(root, 'qa/media.tsv', media_register(root))
     put(root, 'inventory.tsv', slots(root, bool(cert))[0])
     put(root, 'SHA256SUMS.txt', manifest(root))
     check(root, cert, args.draft)
