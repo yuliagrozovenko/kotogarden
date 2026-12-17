@@ -104,6 +104,7 @@ public final class GardenActivity extends Activity {
         retry.setOnClickListener(v -> recreate());
         frame.addView(retry, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
     }
+    // WebView отвечает асинхронно: второй Back до ответа не должен сразу закрыть игру.
     private void back() {
         if (background || backPending) return;
         if (game == null) {

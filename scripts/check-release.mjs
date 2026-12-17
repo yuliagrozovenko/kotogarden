@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { unzipSync } from 'fflate'
+import { checkServerSources } from './release-server.mjs'
 const manifest = await readFile('release/SHA256SUMS.txt', 'utf8')
 const expected = new Set([
   'web.zip',
@@ -78,7 +79,7 @@ for (const line of manifest.trim().split(/\r?\n/)) {
         'package.json',
       ].sort()
     )
-    for (const key of Object.keys(files)) assert.ok(files[key].length)
+    await checkServerSources(files, (key) => readFile(key))
     continue
   }
   for (const path of ['index.html', 'licenses.txt']) assert.ok(files[path]?.length, name + ' / ' + path)

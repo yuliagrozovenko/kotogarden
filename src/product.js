@@ -3,6 +3,7 @@ export const PRODUCT = 'golden_tray'
 export const EFFECT = 'firefly_garden'
 export const BALANCE = 'coins'
 export const UNIT = 'монет'
+// amount — размер пополнения; ноль обозначает постоянное право, а не бесплатный товар.
 export const catalog = Object.freeze({
   [PRODUCT]: {
     name: 'Золотой лоток',

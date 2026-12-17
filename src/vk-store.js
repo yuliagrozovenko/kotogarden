@@ -1,4 +1,4 @@
-// Only bundled for a separately configured VK deployment on the API's origin.
+// Клиент старого контура VK: права проверяются на своём API, а не по закрытию платёжного окна.
 export async function connectOrders(platform, bridge, query, product) {
   if (!query.has('sign') || (query.has('vk_client') && query.get('vk_client') !== 'vk')) return
   const body = new URLSearchParams([...query].filter(([k]) => k === 'sign' || k.startsWith('vk_')))

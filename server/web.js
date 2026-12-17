@@ -1,7 +1,7 @@
 import { check, digest, matches } from './service.js'
 import { GAME, catalog, ids } from '../src/product.js'
 
-// The standalone site has a separate merchant, credentials and profile namespace.
+// У самостоятельного сайта отдельные магазин, учётные данные и профили: права не переносятся из порталов.
 export function site(env) {
   if (env.WEB_ENABLE !== '1') return null
   const scope = env.RK_MODE || 'off',
