@@ -685,3 +685,159 @@ test('Yandex: reconciliation cannot release an uncredited order, a foreign same-
   assert.equal(await reopened.reconcile(), false)
   assert.equal(reopened.pending, true)
 })
+
+for (const [i, sku] of ids.entries()) {
+  test('ОК · ' + sku + ': цена POST, отдельный GET, восстановление и повтор без изменения VK', async (t) => {
+    const server = application(env, { clock: () => now })
+    t.after(() => server.close())
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const base = 'http://127.0.0.1:' + server.address().port
+    const post = async (route, body, token) => {
+      const r = await fetch(base + '/api/game/' + route, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(token ? { authorization: 'Bearer ' + token } : {}),
+        },
+        body: JSON.stringify(body),
+      })
+      assert.equal(r.status, 200)
+      return r.json()
+    }
+    const enter = (net = 'ok') => post('session', { launch: launch(net) })
+    const { token, state } = await enter()
+    const { state: vk } = await enter('vk')
+    const price = 7 * (i + 1)
+    assert.equal(state.prices[sku], price)
+    const { item } = await post('checkout', { sku, price }, token)
+    const query = new URLSearchParams(okQuote(item))
+    const { response } = await (
+      await fetch(base + '/api/vk/callback', { method: 'POST', body: query })
+    ).json()
+    assert.equal(response.item_id, item)
+    assert.equal(response.price, price)
+    const before = (await enter()).state
+    assert.deepEqual(before.owned, [])
+    assert.equal(before.reserve, 0)
+    assert.equal(before.pending, true)
+    const confirm = async (amount) =>
+      (
+        await fetch(
+          base + '/api/ok/callback?' + new URLSearchParams(okNotice(item, { amount: String(amount) }))
+        )
+      ).json()
+    assert.ok((await confirm(price + 1)).error_code)
+    assert.equal((await enter()).state.pending, true)
+    assert.equal(await confirm(price), true)
+    const after = (await enter()).state
+    assert.equal(after.pending, false)
+    assert.equal(after.reserve, [0, 0, 100, 500][i])
+    assert.deepEqual(after.owned, i < 2 ? [sku] : [])
+    assert.equal(after.history.length, 1)
+    assert.equal(await confirm(price), true)
+    assert.deepEqual((await enter()).state, after)
+    assert.deepEqual((await enter('vk')).state, vk)
+  })
+}
+
+for (const network of ['vk', 'ok']) {
+  test(
+    network + ': две вкладки, ожидание дольше срока цены и позднее подтверждение постоянного товара',
+    (t) => {
+      const { s, enter, tick } = setup(t)
+      const a = enter(network),
+        b = enter(network)
+      const price = a.state.prices[PRODUCT]
+      const checkout = (token) => s.api('checkout', { sku: PRODUCT, price }, token)
+      const { item } = checkout(a.token)
+      assert.equal(checkout(b.token).item, item)
+      const quote = network === 'ok' ? okQuote(item) : vkNotice(item)
+      const first = s.vkCallback(quote)
+      assert.deepEqual(s.vkCallback(quote), first)
+      assert.throws(() => checkout(b.token), { status: 409 })
+      tick(900001)
+      assert.throws(() => checkout(a.token), { status: 409 })
+      const offers = s.api('state', {}, b.token).prices
+      assert.equal(offers[PRODUCT], undefined)
+      assert.equal(offers[EFFECT], a.state.prices[EFFECT])
+      const paid = () =>
+        network === 'ok'
+          ? s.okCallback(okNotice(item, { amount: String(price) }))
+          : s.vkCallback(
+              vkNotice(item, {
+                notification_type: 'order_status_change_test',
+                item_id: PRODUCT,
+                item_price: String(price),
+                status: 'chargeable',
+              })
+            )
+      assert.deepEqual(paid(), paid())
+      const restored = s.api('state', {}, a.token)
+      assert.deepEqual(restored.owned, [PRODUCT])
+      assert.equal(restored.history.length, 1)
+      assert.throws(() => checkout(a.token), { status: 409 })
+    }
+  )
+}
+
+test('VK: заявка без запроса цены истекает; с ценой защищена при переходе со старого API', async (t) => {
+  let time = now
+  const server = application({ ...env, VK_LEGACY: '1', VK_PRICE: '1' }, { clock: () => time })
+  t.after(() => server.close())
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const base = 'http://127.0.0.1:' + server.address().port
+  const api = (route, data, token) =>
+    fetch(base + '/api/game/' + route, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+      body: JSON.stringify(data),
+    })
+  const { token } = await (await api('session', { launch: launch() })).json()
+  const checkout = () => api('checkout', { sku: PRODUCT, price: 1 }, token)
+  const old = async (fields) =>
+    (
+      await fetch(base + '/api/vk/order', {
+        method: 'POST',
+        body: new URLSearchParams(vkNotice(PRODUCT, fields)),
+      })
+    ).json()
+  assert.equal((await checkout()).status, 200)
+  assert.ok((await old({})).error)
+  time += 900001
+  assert.equal((await old({})).response.price, 1)
+  assert.equal((await old({})).response.price, 1)
+  assert.ok((await old({ order_id: '102' })).error)
+  assert.equal((await checkout()).status, 409)
+  const order = {
+    notification_type: 'order_status_change_test',
+    item_id: PRODUCT,
+    item_price: '1',
+    status: 'chargeable',
+  }
+  assert.equal((await old(order)).response.order_id, 101)
+  assert.deepEqual((await (await api('state', {}, token)).json()).owned, [PRODUCT])
+  assert.equal((await checkout()).status, 409)
+  assert.equal((await old({ ...order, status: 'refunded' })).response.order_id, 101)
+  assert.equal((await checkout()).status, 200)
+})
+
+for (const network of ['vk', 'ok'])
+  test(network + ': окончательный отказ только после сверки, повтор без потери истории', (t) => {
+    const { s, enter, tick } = setup(t),
+      a = enter(network),
+      price = a.state.prices[PRODUCT]
+    const buy = () => s.api('checkout', { sku: PRODUCT, price }, a.token)
+    const { item } = buy()
+    const q = network === 'ok' ? okQuote(item) : vkNotice(item)
+    s.vkCallback(q)
+    tick(900001)
+    assert.deepEqual(s.api('state', {}, a.token).pendingItems, [PRODUCT])
+    const mark = { network, scope: 'test', item, quote: q.order_id || 'ok:' + item, price, sku: PRODUCT }
+    assert.throws(() => s.recordTerminal({ ...mark, price: price + 1 }))
+    assert.deepEqual(s.recordTerminal(mark), s.recordTerminal(mark))
+    assert.deepEqual(s.api('state', {}, a.token).pendingItems, [])
+    assert.equal(s.api('state', {}, a.token).history[0].status, 'declined')
+    assert.notEqual(buy().item, item)
+  })

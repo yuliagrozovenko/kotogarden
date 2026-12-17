@@ -13,6 +13,7 @@ export function application(env, options = {}) {
           price: Number(env.VK_PRICE),
           path: env.VK_DATABASE,
           mode: env.VK_MODE,
+          allowNew: (uid) => service.canOpenLegacy(uid),
         })
       : null
   const web = site(env)
@@ -26,13 +27,19 @@ export function application(env, options = {}) {
     res.setHeader('X-Content-Type-Options', 'nosniff')
     const json = (data) => res.end(JSON.stringify(data))
     try {
-      if (web && route === '/shop' && req.method === 'GET') {
+      if (
+        web &&
+        ['/shop', '/terms', '/privacy', '/support'].includes(route) &&
+        ['GET', 'HEAD'].includes(req.method)
+      ) {
         res.setHeader(
           'Content-Security-Policy',
           "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
         )
         res.setHeader('Content-Type', 'text/html; charset=utf-8')
-        return res.end(publicShop(env, web))
+        const page = publicShop(env, web, route)
+        res.setHeader('Content-Length', Buffer.byteLength(page))
+        return res.end(req.method === 'HEAD' ? undefined : page)
       }
       if (web && req.method === 'GET' && ['/api/web/oauth/yandex', '/api/web/oauth/vk'].includes(route)) {
         res.setHeader('Referrer-Policy', 'no-referrer')

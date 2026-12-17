@@ -70,10 +70,10 @@ for (const line of manifest.trim().split(/\r?\n/)) {
         'server/web.js',
         'server/public-shop.js',
         'server/record-refund.js',
+        'server/record-terminal.js',
         'src/game.js',
         'src/campaign.js',
         'src/product.js',
-        '.env.orders.example',
         'docs/DEPLOY.md',
         'package.json',
       ].sort()

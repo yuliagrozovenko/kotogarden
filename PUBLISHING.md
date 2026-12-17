@@ -6,7 +6,7 @@
 
 [Тексты и графика](docs/STORE.md) · [Режимы площадок](docs/PLATFORMS.md) · [Сервер](docs/DEPLOY.md) · [Проверки](docs/QA.md) · [SHA-256](release/SHA256SUMS.txt)
 
-## Комплект по ведомости №9
+## Комплект по ведомости №10
 
 [Паспорт 5 маршрутов](docs/publishing/guide.md) · [64 позиции](docs/publishing/inventory.tsv) · [источники и права](docs/publishing/files/sources/rights.md) · [границы проверки](docs/publishing/files/qa/results.md).
 
@@ -71,9 +71,12 @@ node scripts/smoke-profile.mjs dist/publication
 
 ## Основания
 
-Для структуры паспорта и разделения площадок изучен пример [Realm Guardians, конкретная редакция](https://github.com/Xsenus/realm-guardians/blob/2432368f9bfcef7bf810aa37ca5732baafa772c2/PUBLISHING.md). У «Котосада» отдельные идентификаторы, код, графика и хранилища. Эталон не подтверждает настройки этой игры.
+Для структуры паспорта и разделения площадок изучен пример [Realm Guardians, конкретная редакция](https://github.com/Xsenus/realm-guardians/blob/da4f57acb43af3461f4304b339389a6ca3fbf1ee/PUBLISHING.md). У «Котосада» отдельные идентификаторы, код, графика и хранилища. Эталон не подтверждает настройки этой игры.
 
 - Яндекс: [события загрузки и геймплея](https://yandex.ru/dev/games/doc/ru/sdk/sdk-game-events), [черновик игры](https://yandex.ru/dev/games/doc/ru/console/add-new-game/draft), [товары](https://yandex.ru/dev/games/doc/ru/console/purchases), [покупки SDK](https://yandex.ru/dev/games/doc/ru/sdk/sdk-purchases), [профиль](https://yandex.ru/dev/games/doc/ru/sdk/sdk-player).
 - Вход на собственном сайте: [авторизация Яндекс ID](https://yandex.ru/dev/id/doc/ru/codes/code-url), [профиль Яндекс ID](https://yandex.ru/dev/id/doc/ru/user-information), [VK ID SDK](https://github.com/VKCOM/vkid-web-sdk).
 - VK Mini Apps и ОК: [Bridge](https://github.com/VKCOM/vk-bridge), [совместимость ОК](https://apiok.ru/apps/vk), [подтверждение платежа ОК](https://apiok.ru/dev/methods/rest/callbacks/callbacks.payment).
 - Robokassa: [параметры оплаты](https://docs.robokassa.ru/ru/pay-interface), [уведомления и перенаправления](https://docs.robokassa.ru/ru/notifications-and-redirects).
+
+### Комплект №10: рабочее досье и пять раздельных папок
+После `pack` выполните `python3 -B scripts/publication.py export <досье> --draft --output <новый-каталог>`. Проверьте SHA256SUMS.txt. Архив **yandex-files.zip** распаковывает редактор: в SDK-слот передают только внутренний `build/game.zip`. У VK и ОК свои клиенты, карточки и материалы для ввода по полям, не сайт с сервером внутри. **web-files.zip** содержит только публичный корень сайта. **rustore-materials-only.zip** содержит только материалы автономной карточки и не является устанавливаемым APK. Для настоящего подписанного выпуска укажите подтверждённый сертификат вместо --draft. Ни один пакет не отправляется автоматически. Рабочие материалы и ведомости остаются в досье; сервер передаётся отдельно доверенному оператору. В VK/ОК нельзя начинать новую оплату постоянного товара, пока не закрыт старый запрос цены; названия ожидающих товаров видны в магазине. До сверки статуса закрытие окна не считается отказом.

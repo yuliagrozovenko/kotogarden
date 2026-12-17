@@ -63,10 +63,10 @@ for (const path of [
   'server/web.js',
   'server/public-shop.js',
   'server/record-refund.js',
+  'server/record-terminal.js',
   'src/game.js',
   'src/campaign.js',
   'src/product.js',
-  '.env.orders.example',
   'docs/DEPLOY.md',
 ]) {
   server[path] = await readFile(path)

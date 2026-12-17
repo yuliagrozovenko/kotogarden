@@ -27,10 +27,7 @@ const errors = []
 let api, server
 try {
   for (const [key, value] of Object.entries(backend)) {
-    assert.match(
-      key,
-      /^(?:server\/[\w-]+\.js|src\/[\w-]+\.js|docs\/DEPLOY.md|\.env\.orders\.example|package\.json)$/
-    )
+    assert.match(key, /^(?:server\/[\w-]+\.js|src\/[\w-]+\.js|docs\/DEPLOY.md|package\.json)$/)
     const path = join(folder, key)
     await mkdir(dirname(path), { recursive: true })
     await writeFile(path, value)
@@ -57,7 +54,8 @@ try {
   api = application(env, { exchange })
   server = createServer((req, res) => {
     const path = new URL(req.url, 'http://localhost').pathname
-    if (path === '/shop' || path.startsWith('/api/')) return api.emit('request', req, res)
+    if (['/shop', '/terms', '/privacy', '/support'].includes(path) || path.startsWith('/api/'))
+      return api.emit('request', req, res)
     const name = path === '/' ? 'index.html' : path.slice(1)
     if (!Object.hasOwn(files, name)) {
       res.writeHead(404)
@@ -81,6 +79,25 @@ try {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const base = 'http://127.0.0.1:' + server.address().port
+  const visitor = await browser.newPage({ viewport: { width: 320, height: 568 } })
+  visitor.on('pageerror', (err) => errors.push(err.message))
+  await visitor.goto(base + '/shop')
+  for (const [route, title] of [
+    ['terms', 'Условия и возвраты'],
+    ['privacy', 'Обработка данных'],
+    ['support', 'Поддержка'],
+    ['shop', 'Магазин сайта'],
+  ]) {
+    await visitor.locator('nav a[href="/' + route + '"]').click()
+    await visitor.waitForURL(base + '/' + route)
+    assert.equal(await visitor.textContent('h1'), 'Котосад · ' + title)
+    assert.ok(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    const head = await fetch(base + '/' + route, { method: 'HEAD' })
+    assert.equal(head.status, 200)
+    assert.ok(Number(head.headers.get('content-length')) > 0)
+  }
+  await visitor.close()
+  console.log('Site: GET/HEAD + anonymous navigation shop/terms/privacy/support at 320×568 OK')
   let fingerprint = '',
     sales = 0
   for (const device of ['first', 'second']) {

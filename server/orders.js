@@ -9,7 +9,15 @@ const equal = (a, b) =>
   timingSafeEqual(Buffer.from(a), Buffer.from(b))
 const error = (error_code, error_msg) => ({ error: { error_code, error_msg, critical: true } })
 
-export function createOrders({ appId, secret, price, path, mode = 'test', now = () => Date.now() }) {
+export function createOrders({
+  appId,
+  secret,
+  price,
+  path,
+  mode = 'test',
+  now = () => Date.now(),
+  allowNew = () => true,
+}) {
   if (
     !digits(appId) ||
     !secret ||
@@ -30,6 +38,9 @@ export function createOrders({ appId, secret, price, path, mode = 'test', now = 
     "SELECT 1 FROM orders WHERE app=? AND env=? AND receiver=? AND status='chargeable'"
   )
   const has = (uid) => !!owned.get(appId, mode, uid)
+
+  const waiting = db.prepare("SELECT 1 FROM orders WHERE app=? AND env=? AND receiver=? AND status='new'")
+  const pending = (uid) => !!waiting.get(appId, mode, uid)
 
   function entitlement(data) {
     const { vk_user_id: uid, vk_app_id: app, vk_ts: ts, sign } = data
@@ -84,6 +95,7 @@ export function createOrders({ appId, secret, price, path, mode = 'test', now = 
     const key = [appId, mode, order_id]
     if (notification_type === 'get_item' + suffix) {
       if (item !== product || has(user_id)) return error(20, 'Item unavailable')
+      if (!select.get(...key) && (pending(user_id) || !allowNew(user_id))) return error(20, 'Order pending')
       db.prepare(
         "INSERT OR IGNORE INTO orders(app,env,external_id,receiver,price,status) VALUES(?,?,?,?,?,'new')"
       ).run(...key, user_id, price)
@@ -110,9 +122,27 @@ export function createOrders({ appId, secret, price, path, mode = 'test', now = 
       !['chargeable', 'refunded'].includes(status)
     )
       return error(100, 'Invalid order data')
+    if (row.status === 'declined') return error(100, 'Order closed')
     if (status === 'chargeable' && row.status === 'new' && has(user_id)) return error(20, 'Already purchased')
     db.prepare("UPDATE orders SET status=? WHERE id=? AND status!='refunded'").run(status, row.id)
     return { response: { order_id: Number(order_id), app_order_id: row.id } }
   }
-  return { callback, entitlement, has, close: () => db.close() }
+  function recordTerminal({ network, scope, app: applicationId, order, receiver, price: expected, sku }) {
+    const row = select.get(appId, mode, order)
+    if (!(
+      network === 'vk' &&
+      scope === mode &&
+      appId === applicationId &&
+      digits(order) &&
+      digits(receiver) &&
+      sku === product &&
+      row?.receiver === receiver &&
+      row.price === expected &&
+      ['new', 'declined'].includes(row.status)
+    ))
+      throw Error('Несовпадение заказа или состояния')
+    db.prepare("UPDATE orders SET status='declined' WHERE id=? AND status='new'").run(row.id)
+    return { sku, status: 'declined' }
+  }
+  return { callback, entitlement, has, pending, recordTerminal, close: () => db.close() }
 }

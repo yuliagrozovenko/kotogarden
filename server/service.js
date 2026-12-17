@@ -134,6 +134,24 @@ export function createService(env, { clock = Date.now, legacy, web, exchange } =
     return { network, scope, k, payer, uid, prices: available ? prices[network] || {} : {} }
   }
   const linked = (k) => Boolean(get('SELECT 1 FROM web_links WHERE k=? LIMIT 1', k))
+  // После запроса цены 15 минут — срок первой котировки, а не подтверждение отказа.
+  // До сверки не предлагаем этот постоянный товар даже после перезапуска.
+  function quoted(k, sku) {
+    return get("SELECT 1 FROM payments WHERE k=? AND sku=? AND status='new' AND quote IS NOT NULL", k, sku)
+  }
+  function pricesFor(u) {
+    if (u.network === 'web') return u.prices
+    if (env.VK_PAUSE_SALES === '1') return {}
+    const offers = { ...u.prices }
+    for (const sku of Object.keys(offers)) {
+      if (
+        !catalog[sku].amount &&
+        (quoted(u.k, sku) || (u.network === 'vk' && sku === PRODUCT && legacy?.pending(u.uid)))
+      )
+        delete offers[sku]
+    }
+    return offers
+  }
   function state(u, key) {
     const { k, network, scope, uid } = u
     const owned = db
@@ -156,7 +174,15 @@ export function createService(env, { clock = Date.now, legacy, web, exchange } =
       network,
       test: scope === 'test',
       reserve: profile(k).reserve,
-      prices: network !== 'web' && env.VK_PAUSE_SALES === '1' ? {} : u.prices,
+      prices: pricesFor(u),
+      pendingItems:
+        network === 'web'
+          ? []
+          : ids.filter(
+              (sku) =>
+                !catalog[sku].amount &&
+                (quoted(k, sku) || (network === 'vk' && sku === PRODUCT && legacy?.pending(uid)))
+            ),
       paid: row?.k === k && row.status === 'paid',
       pending: !!pending,
     }
@@ -276,7 +302,20 @@ export function createService(env, { clock = Date.now, legacy, web, exchange } =
       check(u.network === 'web' || env.VK_PAUSE_SALES !== '1', 409)
       check(ids.includes(sku) && Object.hasOwn(u.prices, sku) && u.prices[sku] === price, 409)
       const s = state(u)
-      check(!s.owned.includes(sku) && !s.pending && s.reserve >= 0, 409)
+      check(!s.owned.includes(sku) && !s.pending && s.reserve >= 0 && s.prices[sku] === price, 409)
+      if (u.network !== 'web' && !catalog[sku].amount) {
+        // Повторный клик в другой вкладке до получения цены использует прежний ID.
+        const existing = get(
+          "SELECT * FROM payments WHERE k=? AND sku=? AND status='new' AND created>=? ORDER BY id DESC LIMIT 1",
+          u.k,
+          sku,
+          clock() - 900000
+        )
+        if (existing) {
+          check(!existing.quote && existing.price === price && existing.payer === (u.payer || null), 409)
+          return { item: existing.item }
+        }
+      }
       check(get('SELECT count(*) n FROM payments WHERE k=? AND created>?', u.k, clock() - 60000).n < 12, 429)
       const key = 'g_' + randomBytes(16).toString('hex')
       const provider = [
@@ -348,7 +387,7 @@ export function createService(env, { clock = Date.now, legacy, web, exchange } =
       // Цена и товар уже подтверждены в quote; поздний платёж не зависит от текущего каталога.
       if (quote) {
         check(row.status === 'new' && !state(u).owned.includes(row.sku) && clock() - row.created <= 900000)
-        if (!row.quote) check(env.VK_PAUSE_SALES !== '1' && u.prices[row.sku] === row.price)
+        if (!row.quote) check(pricesFor(u)[row.sku] === row.price)
         check(
           !get('SELECT 1 FROM payments WHERE provider=? AND quote=? AND item!=?', row.provider, q, row.item)
         )
@@ -496,6 +535,39 @@ export function createService(env, { clock = Date.now, legacy, web, exchange } =
     })
   }
   return {
+    canOpenLegacy(uid) {
+      const k = [GAME, 'vk', mode, app, uid].join(':')
+      return (
+        env.VK_PAUSE_SALES !== '1' &&
+        !get(
+          "SELECT 1 FROM payments WHERE k=? AND sku=? AND (status='paid' OR (status='new' AND (quote IS NOT NULL OR created>=?)))",
+          k,
+          PRODUCT,
+          clock() - 900000
+        )
+      )
+    },
+    // Отказ подтверждён оператором у провайдера; HTTP-маршрута для этой операции нет.
+    recordTerminal({ network, scope, item: key, quote, price, sku }) {
+      return transaction(() => {
+        check((network === 'ok' || network === 'vk') && scope === mode && ['test', 'live'].includes(scope))
+        const row = item(key)
+        check(
+          row &&
+            row.provider === [GAME, network, scope, network === 'ok' ? okApp : app].join(':') &&
+            row.sku === sku &&
+            !row.amount &&
+            !row.tx &&
+            row.price === price &&
+            typeof quote === 'string' &&
+            quote.length > 0 &&
+            row.quote === quote &&
+            ['new', 'declined'].includes(row.status)
+        )
+        run("UPDATE payments SET status='declined' WHERE id=? AND status='new'", row.id)
+        return { sku, status: 'declined' }
+      })
+    },
     recordRefund,
     api,
     oauthCallback: oauth.callback,
