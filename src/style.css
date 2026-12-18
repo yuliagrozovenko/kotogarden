@@ -2167,3 +2167,53 @@ dialog:has(.record-panel) h1 {
     padding-inline: 6px;
   }
 }
+
+/* Памятка, как лоток: материал игры остаётся на образце плодов, а не на каждой строке. */
+.field-notes {
+  text-align: start;
+  color: #58371f;
+  font:
+    500 1rem/1.45 system-ui,
+    sans-serif;
+}
+.field-notes p {
+  margin: 8px 0 16px;
+  line-height: 1.45;
+}
+.field-notes details {
+  border-top: 1px solid #c9ab7f;
+}
+.field-notes summary {
+  padding-block: 12px;
+  min-height: 44px;
+  line-height: 1.25;
+  font-weight: 650;
+  cursor: pointer;
+}
+.field-notes summary:focus-visible {
+  outline: 3px solid #276741;
+  outline-offset: -3px;
+}
+.field-notes details p:last-child {
+  margin-bottom: 12px;
+}
+.sample-tray {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  background: #865132;
+  border-radius: 12px;
+}
+.sample-tray i {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: #fff3cc;
+}
+#coins,
+#score,
+.goal-value,
+.tilebtn::after {
+  font-variant-numeric: tabular-nums;
+}

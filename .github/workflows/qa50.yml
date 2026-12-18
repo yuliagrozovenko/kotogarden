@@ -1,0 +1,36 @@
+name: Kotogarden QA50
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qa50-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  pass01:
+    if: github.repository == 'yuliagrozovenko/kotogarden' && (github.event_name == 'workflow_dispatch' || (github.head_ref == 'dot/qa50-kotogarden' && github.event.pull_request.head.repo.full_name == github.repository))
+    uses: ./.github/workflows/qa50-batch.yml
+    with:
+      start: 1
+  pass11:
+    needs: pass01
+    uses: ./.github/workflows/qa50-batch.yml
+    with:
+      start: 11
+  pass21:
+    needs: pass11
+    uses: ./.github/workflows/qa50-batch.yml
+    with:
+      start: 21
+  pass31:
+    needs: pass21
+    uses: ./.github/workflows/qa50-batch.yml
+    with:
+      start: 31
+  pass41:
+    needs: pass31
+    uses: ./.github/workflows/qa50-batch.yml
+    with:
+      start: 41
