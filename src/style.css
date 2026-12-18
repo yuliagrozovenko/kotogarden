@@ -1047,10 +1047,11 @@ dialog:has(.shoprow) {
   }
 }
 .lvls {
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
 }
 .level {
+  min-width: 0;
   font-size: 1.18em;
   min-height: 2.6em;
 }
@@ -1910,19 +1911,19 @@ dialog p.fitting-note {
 dialog:has(.chapter-awards, .record-panel) {
   container-type: inline-size;
 }
+/* Пять колонок и по три звезды: звезда занимает не больше 1/20 окна карты,
+   в остатке помещаются промежутки, бордюры и внутренние отступы. */
+.lvls .level span svg {
+  width: min(0.82em, 5cqw);
+  height: min(0.82em, 5cqw);
+}
 @container (max-width: 270px) {
   .lvls {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 6px;
   }
   .level {
-    min-width: 0;
     font-size: clamp(13px, 6cqw, 1.04em);
     min-height: 44px;
-  }
-  .level span svg {
-    width: min(0.82em, 5cqw);
-    height: min(0.82em, 5cqw);
   }
   .pageturn h2 {
     font-size: clamp(14px, 7cqw, 1.18em);
@@ -2166,4 +2167,54 @@ dialog:has(.record-panel) h1 {
   .record-launch {
     padding-inline: 6px;
   }
+}
+
+/* Памятка, как лоток: материал игры остаётся на образце плодов, а не на каждой строке. */
+.field-notes {
+  text-align: start;
+  color: #58371f;
+  font:
+    500 1rem/1.45 system-ui,
+    sans-serif;
+}
+.field-notes p {
+  margin: 8px 0 16px;
+  line-height: 1.45;
+}
+.field-notes details {
+  border-top: 1px solid #c9ab7f;
+}
+.field-notes summary {
+  padding-block: 12px;
+  min-height: 44px;
+  line-height: 1.25;
+  font-weight: 650;
+  cursor: pointer;
+}
+.field-notes summary:focus-visible {
+  outline: 3px solid #276741;
+  outline-offset: -3px;
+}
+.field-notes details p:last-child {
+  margin-bottom: 12px;
+}
+.sample-tray {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  background: #865132;
+  border-radius: 12px;
+}
+.sample-tray i {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: #fff3cc;
+}
+#coins,
+#score,
+.goal-value,
+.tilebtn::after {
+  font-variant-numeric: tabular-nums;
 }

@@ -1,0 +1,74 @@
+name: Kotogarden QA50 sequential batch
+on:
+  workflow_call:
+    inputs:
+      start:
+        type: number
+        required: true
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      CHROMIUM: /usr/bin/google-chrome
+      FIRST: ${{ inputs.start }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Initialise disposable runner and tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          case "$FIRST" in 1|11|21|31|41) ;; *) exit 2 ;; esac
+          npm ci --ignore-scripts
+          export JAVA_HOME="${JAVA_HOME_21_X64:?}"
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$tools/sdkmanager" --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;36.0.0'
+          printf 'ANDROID_HOME=%s\nJAVA_HOME=%s\n' "$ANDROID_HOME" "$JAVA_HOME" >> "$GITHUB_ENV"
+          printf '%s\n' "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+          command -v ffmpeg >/dev/null || { sudo apt-get -qq update && sudo apt-get -qq install ffmpeg; }
+      - name: Ten consecutive full candidate checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/qa50/journal
+          i="$FIRST"
+          exec 3>&2
+          trap 'rc=$?; echo "::error::QA50 pass $i failed (exit $rc)" >&3; tail -40 "dist/qa50/journal/$i.log" >&3; exit "$rc"' ERR
+          for i in $(seq "$FIRST" "$((FIRST + 9))"); do
+            {
+              echo "START $i $(date -u +%FT%TZ) $(git rev-parse HEAD) $(git rev-parse 'HEAD^{tree}')"
+              npm run verify
+              width=(280 320 360 390 412 480 568 768 1024 1280)
+              height=(640 568 640 844 915 320 320 1024 768 720)
+              ix=$(((i - 1) % 10))
+              node scripts/smoke-layout.mjs "${width[$ix]}x${height[$ix]}"
+              node scripts/qa50-ui.mjs "$i"
+              npm run android:verify
+              python3 -B scripts/test-publication.py -v
+              (cd release && sha256sum -c SHA256SUMS.txt)
+              (cd dist/android && sha256sum -c SHA256SUMS.txt)
+              ffmpeg -v error -xerror -i docs/media/kotogarden-play.mp4 -f null -
+              git diff --exit-code --stat
+              echo "PASS $i $(date -u +%FT%TZ) $(git rev-parse HEAD)"
+            } > "dist/qa50/journal/$i.log" 2>&1
+            tail -1 "dist/qa50/journal/$i.log" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Retain logs, including a failed or incomplete cycle
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qa50-kotogarden-${{ inputs.start }}-${{ github.run_attempt }}
+          path: dist/qa50/journal/*.log
+          if-no-files-found: warn
+          retention-days: 14
