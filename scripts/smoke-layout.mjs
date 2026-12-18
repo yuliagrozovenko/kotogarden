@@ -28,7 +28,8 @@ try {
   await page.goto(pathToFileURL(resolve('release/Kotogarden.html')).href)
   await page.waitForSelector('#game')
   await page.evaluate(() => document.fonts.ready)
-  for (const size of extended ? sizes : ['280x500', '320x568', '480x320', '568x320']) {
+  for (const size of extended ? sizes : ['280x500', '320x568', '480x320', '568x320', '412x915']) {
+    const sweep = extended || size === '412x915'
     const [width, height] = size.split('x').map(Number)
     await page.setViewportSize({ width, height })
     await page.tap('#shop')
@@ -84,7 +85,7 @@ try {
     const close = await page.locator('.close').boundingBox()
     assert.ok(title.x + title.width <= close.x, 'Крестик перекрывает заголовок: ' + size)
     await page.tap('.close')
-    if (extended) {
+    if (sweep) {
       await page.tap('#map')
       // Не меняем партию: обходим карточки через предпросмотр и возврат к карте.
       const count = await page.evaluate(
@@ -107,7 +108,17 @@ try {
           press('area-0')
           for (let i = 0; i < chapters; i++) {
             check('глава ' + (i + 1))
-            const ids = [...modal.querySelectorAll('.level:enabled')].map((b) => Number(b.dataset.act))
+            const cards = [...modal.querySelectorAll('.level:enabled')]
+            const grid = modal.querySelector('.lvls').getBoundingClientRect()
+            for (const card of cards) {
+              const tile = card.getBoundingClientRect()
+              const stars = card.querySelector(':scope > span')?.getBoundingClientRect()
+              if (tile.left < grid.left - 1 || tile.right > grid.right + 1)
+                throw Error('Карточка выходит из сетки: ' + card.dataset.act)
+              if (stars && (stars.left < tile.left - 1 || stars.right > tile.right + 1))
+                throw Error('Звёзды выходят из карточки: ' + card.dataset.act)
+            }
+            const ids = cards.map((b) => Number(b.dataset.act))
             for (const id of ids) {
               if (id !== count + 1) throw Error('Порядок карт ' + id)
               press(id)
@@ -126,7 +137,7 @@ try {
       assert.equal(count, LEVELS)
       await page.tap('.close')
     }
-    console.log(size, 'shop, badges, Escape and goals OK', extended ? LEVELS + ' previews' : '')
+    console.log(size, 'shop, badges, Escape and goals OK', sweep ? LEVELS + ' previews' : '')
   }
   assert.deepEqual(errors, [])
 } finally {

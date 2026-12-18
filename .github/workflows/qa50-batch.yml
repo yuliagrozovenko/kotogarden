@@ -42,6 +42,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist/qa50/journal
+          i="$FIRST"
+          exec 3>&2
+          trap 'rc=$?; echo "::error::QA50 pass $i failed (exit $rc)" >&3; tail -40 "dist/qa50/journal/$i.log" >&3; exit "$rc"' ERR
           for i in $(seq "$FIRST" "$((FIRST + 9))"); do
             {
               echo "START $i $(date -u +%FT%TZ) $(git rev-parse HEAD) $(git rev-parse 'HEAD^{tree}')"
