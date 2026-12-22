@@ -1,4 +1,7 @@
 import { featureNames } from './campaign.js'
+import { advanceSky, burrOn, catchDrop, clearBurr, starBonus } from './sky.js'
+import { skyDisplay } from './sky-ui.js'
+import { songFor } from './songs.js'
 import { levelPlan, openTriple, terrainGuide } from './goals.js'
 import { boutique } from './boutique.js'
 import { fittingPanel, gladePanel, paintFitting, paintGlade, playGlade } from './glade.js'
@@ -54,6 +57,8 @@ import { connect, storage } from './platform.js'
 
 const $ = (id) => document.getElementById(id)
 const modal = $('modal')
+const prize = $('sky-drop')
+const sky = skyDisplay(prize, document.querySelector('.targets'), $('effects'))
 const pauses = new Set(['loading'])
 let sdk,
   save,
@@ -116,6 +121,7 @@ function sync() {
     playing = active
   }
   audioState(save, pauses.size > 0, active, save.run.level)
+  $('game').toggleAttribute('data-sky-paused', !active)
   $('game').inert = !!pauses.size
   modal.inert = !!pauses.size
 }
@@ -395,6 +401,7 @@ function update(animate = false) {
     $(k).setAttribute('aria-label', label)
   }
   draw(r, cells, animate)
+  sky.render(r, cells)
   sync()
 }
 function commit(animate = false, effectTime = 0) {
@@ -403,7 +410,13 @@ function commit(animate = false, effectTime = 0) {
   if (finished() || full()) ticking = null
   const before = chapterBouquets(save)
   const slotsBefore = capacity()
+  const bonus = starBonus(save)
   const result = finished() ? complete(save) : null
+  if (result && bonus) {
+    result.sky = bonus
+    result.coins += bonus
+    save.coins += bonus
+  }
   if (result && capacity() > slotsBefore) result.unlocked = capacity()
   persist(!!result)
   update(animate)
@@ -424,10 +437,44 @@ function commit(animate = false, effectTime = 0) {
     )
   }
 }
+function takeSky() {
+  if (!playing || busy || modal.open || pauses.size || prize.hidden) return
+  tick()
+  if (expired()) return
+  const rect = prize.firstElementChild.getBoundingClientRect()
+  const got = catchDrop(save.run)
+  if (!got) return
+  const focused = prize === document.activeElement
+  persist(true)
+  update()
+  play(got.kind)
+  sky.burst(got.kind, rect)
+  if (got.kind === 'star') toast('Звезда поймана · +5 монет за победу')
+  if (got.kind === 'clock')
+    toast('Вернули ' + (got.extra / 1000).toFixed(1).replace(/\.0$/, '').replace('.', ',') + ' с')
+  if (got.kind === 'bloom') {
+    const hint = openTriple(save.run, cells, capacity())
+    if (hint) {
+      draw.suggest(hint.ids)
+      toast('Салют · ' + fruitNames[hint.fruit])
+    } else toast('Салют! Пока нет открытой тройки')
+  }
+  if (focused && !document.activeElement?.classList.contains('suggested'))
+    $('heading').focus({ preventScroll: true })
+}
 function select(id, rect) {
   if (busy || modal.open || pauses.size) return
   tick()
   if (expired()) return
+  if (id === burrOn(save.run, cells)) {
+    clearBurr(save.run)
+    persist(true)
+    update()
+    sky.burst('burr', rect)
+    play('burr')
+    toast('Плитка свободна')
+    return
+  }
   const hadBouquet = save.run.bouquet
   const wasDelivered = save.run.delivered
   const move = pick(save.run, cells, id, capacity())
@@ -450,8 +497,17 @@ function select(id, rect) {
   if (order) toast('Заказ собран · +15 за победу')
   else if (key) toast('Замки открыты')
   const effectTime = fly(rect, move)
+  afterPick(move.matched)
   commit(false, effectTime)
   if (cells[id].bud && !save.run.mixes) gatherFlower(rect)
+}
+function afterPick(matched) {
+  const event = advanceSky(save.run, cells, matched, !!save.stars[save.run.level - 1])
+  // Даже второй подряд цветок должен прилететь заново.
+  if (event && event !== 'burr') delete prize.dataset.drop
+  if (event === 'burr') toast('Коснитесь репейника, чтобы снять его')
+  if (event === 'star' && save.run.level === 1) toast('Поймайте звезду · +5 за победу')
+  if (event === 'bloom' && save.run.level <= 2) toast('Нажмите на цветок для подсказки')
 }
 function use(k) {
   if (busy || finished() || pauses.size) return
@@ -468,6 +524,8 @@ function use(k) {
   const target = k === 'magic' ? magicFruit(save.run) : null
   const position = target == null ? -1 : save.run.tray.indexOf(target)
   if (!assist(save.run, cells, k, capacity())) return
+  if (k === 'shuffle' || burrOn(save.run, cells) < 0) clearBurr(save.run)
+  if (k === 'magic') afterPick(true)
   draw.suggest([])
   save.boosters[k]--
   play(k, target)
@@ -703,6 +761,9 @@ function audioOptions() {
     button('music', 'Музыка игры', save.music) +
     button('effects', 'Эффекты', save.effects !== false) +
     '</div>' +
+    '<small>♫ ' +
+    (songFor(save.run.level)?.[0] ?? 'Задание дня') +
+    '</small>' +
     (save.sound ? '' : '<small>Общий звук выключен.</small>') +
     '</fieldset>'
   )
@@ -764,7 +825,8 @@ function fieldNotes() {
       '</div><p><strong>Соберите три одинаковых плода.</strong> Они исчезнут из лотка. Очистите поле, пока в лотке есть место.</p>' +
       '<p>Светлую плитку можно взять. Чтобы открыть тёмную, снимите плитки над ней.</p>' +
       '<p>Шестое место открывается после 3-го уровня, седьмое — после 8-го. Нажмите на замок, чтобы открыть место за монеты. С 11-го уровня игра идёт на время. Первый ход запускает часы, в меню они останавливаются.</p>' +
-      '<details><summary>Замки, лёд и грядки</summary><p>Ключ открывает замок. Тройки растапливают лёд. Нажмите закрытую грядку: игра подсветит соседей, которых нужно снять. Капля открывает печать с тем же номером. Перемешивание снимает эти преграды.</p></details>' +
+      '<details><summary>Подарки с неба и репейник</summary><p>Нажмите на падающий пузырёк, пока не прилетел следующий. Звезда добавит 5 монет при первой победе. Цветочный салют снимает репейник и показывает доступную тройку. Часы вернут до 8 секунд.</p><p>С 3-го уровня репейник накрывает плитку. Коснитесь его один раз или возьмите три другие плитки. Эти действия не тратят усилители.</p></details>' +
+      '<details><summary>Замки, лёд и грядки</summary><p>Ключ открывает замок. Тройки растапливают лёд. Нажмите закрытую грядку, чтобы увидеть соседей, которых нужно снять. Капля открывает печать с тем же номером. Перемешивание снимает эти преграды.</p></details>' +
       '<details><summary>Цветки и заказы кота</summary><p>С четвёртого уровня собирайте цветки до указанной тройки. Первая победа с букетом на этой карте даёт одну отмену. Собранные цветки снимают лозу даже после срока; перемешивание тоже её снимает.</p><p>За пропущенным букетом можно вернуться: после победы в главе откройте «Мой сад» → «За букетом».</p><p>Для заказа кота соберите нужную тройку в числе первых пяти. За первую победу с заказом вы получите 15 монет.</p></details>' +
       '<details><summary>Звёзды и награды</summary><p>Победа без помощников даёт три звезды, с одним или двумя помощниками — две, с тремя и более — одну. Каждая новая звезда приносит 10 монет. За пять уровней — бонус, за главу — наклейка.</p></details></article>' +
       action('back-rules', 'Назад в меню'),
@@ -1320,6 +1382,7 @@ function victory(result, newBouquet = false) {
       stars(result.stars) +
       '</div>' +
       reward +
+      (result.sky ? '<p class="small">В том числе 5 монет за пойманную звезду</p>' : '') +
       (result.unlocked ? '<p class="new-place">Открыто место №' + result.unlocked + ' в лотке!</p>' : '') +
       (save.run.timeLeft > 0
         ? '<p class="small">Запас времени · ' + formatTime(save.run.timeLeft) + '</p>'
@@ -1587,6 +1650,7 @@ async function boot() {
     return blockers(save.run, cells, id, mark)
   })
   cells = layoutForRun(save.run)
+  prize.onclick = takeSky
   $('sound').onclick = toggleSound
   $('music').onclick = (event) => {
     save.music = !save.sound || !save.music

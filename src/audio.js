@@ -3,6 +3,34 @@ import { composeGardenScore, composeRecord } from './score.js'
 // Ритм и ноты написаны для сада: мягкие удары дерева, тёплые колокольчики,
 // короткие переливы. Формат ноты: задержка, MIDI, длительность, громкость, тембр.
 const cues = {
+  star: [
+    [
+      [0, 76, 0.12, 0.13, 'sine'],
+      [0.07, 83, 0.14, 0.11, 'triangle'],
+      [0.13, 88, 0.36, 0.11, 'sine'],
+    ],
+  ],
+  bloom: [
+    [
+      [0, 60, 0.15, 0.14, 'triangle', 'bloom', 1200],
+      [0.12, 79, 0.22, 0.11, 'triangle'],
+      [0.18, 83, 0.25, 0.11, 'sine'],
+      [0.25, 86, 0.3, 0.1, 'triangle'],
+    ],
+  ],
+  clock: [
+    [
+      [0, 81, 0.09, 0.12, 'triangle'],
+      [0.1, 88, 0.09, 0.1, 'triangle'],
+      [0.2, 93, 0.19, 0.08, 'sine'],
+    ],
+  ],
+  burr: [
+    [
+      [0, 65, 0.105, 0.14, 'triangle', 'burr', -740],
+      [0.065, 74, 0.14, 0.12, 'sine', 'burr', -400],
+    ],
+  ],
   ui: [[[0, 69, 0.095, 0.09, 'sine']]],
   tile: [
     [
@@ -199,6 +227,26 @@ function drum(engine, part) {
   return bank[part]
 }
 
+// Спектр и длительность атаки солиста. Один генератор на ноту даже у звонких тембров.
+const soloists = {
+  mallet: [0.005, [1, 0.06, 0.01, 0.54, 0.01, 0.04, 0.01, 0.13]],
+  pipe: [0.039, [1, 0.23, 0.07, 0.014]],
+  reed: [0.019, [1, 0.05, 0.46, 0.03, 0.16, 0.015, 0.06]],
+  strings: [0.009, [1, 0.56, 0.29, 0.09, 0.13, 0.05, 0.01]],
+  box: [0.004, [1, 0.08, 0.33, 0.04, 0.04, 0.27, 0.11]],
+  bell: [0.012, [1, 0.58, 0, 0.03, 0.36, 0, 0.01, 0.09]],
+}
+const instruments = new WeakMap()
+function instrument(engine, name) {
+  if (!instruments.has(engine)) instruments.set(engine, {})
+  const bank = instruments.get(engine)
+  if (!bank[name]) {
+    const imag = new Float32Array([0, ...soloists[name][1]])
+    bank[name] = engine.createPeriodicWave(new Float32Array(imag.length), imag)
+  }
+  return bank[name]
+}
+
 export const MAX_VOICES = 24
 const rewardReserve = Math.max(...['order', 'flower', 'win'].map((name) => cues[name][0].length))
 export const MUSIC_GAIN = 0.44
@@ -207,13 +255,14 @@ const quiet = 0.0001
 
 // Тот же синтез для живой игры и локального рендера фрагментов.
 export function startGardenVoice(engine, destination, event, music, ended, offset = 0) {
-  const [delay, midi, duration, volume, type, part, bend] = event
+  const [delay, midi, duration, volume, type, part, bend, solo] = event
   const at = offset + delay
   const osc = engine.createOscillator()
   const amp = engine.createGain()
   const v = { osc, amp, at, end: at + duration + 0.015 }
   const percussion = part === 'kick' || part === 'rim' || part === 'shaker'
-  if (type === 'custom') osc.setPeriodicWave(drum(engine, part))
+  if (solo) osc.setPeriodicWave(instrument(engine, solo))
+  else if (type === 'custom') osc.setPeriodicWave(drum(engine, part))
   else osc.type = type
   osc.frequency.value = 440 * 2 ** ((midi - 69) / 12)
   if (percussion || bend) {
@@ -223,7 +272,7 @@ export function startGardenVoice(engine, destination, event, music, ended, offse
   }
   amp.gain.value = quiet
   amp.gain.setValueAtTime(quiet, at)
-  const attack = percussion ? 0.003 : music && part !== 'bass' ? 0.023 : 0.009
+  const attack = solo ? soloists[solo][0] : percussion ? 0.003 : music && part !== 'bass' ? 0.023 : 0.009
   amp.gain.exponentialRampToValueAtTime(volume, at + attack)
   if (music && !percussion) {
     amp.gain.exponentialRampToValueAtTime(volume * 0.52, at + duration * 0.55)
@@ -466,7 +515,8 @@ export function createAudio(
       const basic = type === 'tile' || type === 'match'
       const extra = basic ? 1 : cues[type][0].length
       for (const [i, note] of fruitCue(fruit, stage).entries()) {
-        const reserve = i === 0 ? extra : rewardReserve
+        // Кроме награды, оставляем место двум быстрым нажатиям между тактами.
+        const reserve = i === 0 ? extra : rewardReserve + 2
         if (voices.size >= MAX_VOICES - reserve) break
         voice('effects', at, note)
       }

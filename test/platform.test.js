@@ -333,6 +333,7 @@ test('повторное чтение после неопределённого 
       { remote: legacy, modernProgress: false },
       { remote: level490, server: true, revision: 3 },
       { remote: { ...cloud, run: start(500) }, modernProgress: true },
+      { remote: { ...cloud, run: { ...cloud.run, sky: { peak: 1, drop: 'star' } } }, modernProgress: true },
       { remote: { ...cloud, flowers: [] }, modernProgress: true },
       { remote: { ...cloud, glade: 'lb' }, modernProgress: true },
       { remote: { ...cloud, gladeLooks: undefined }, modernProgress: true },
@@ -372,6 +373,7 @@ test('дневная партия и отложенный сад сохраня�
   const cells = layout(day.level)
   assert.ok(pick(day, cells, deal(day, cells)[0]))
   const local = { ...prior, run: day, savedCampaign: prior.run }
+  local.savedCampaign.sky = { peak: 1, star: true }
   const cloud = { ...local, updated: local.updated + 1, coins: local.coins + 100 }
   const memory = new Map([
     ['kotogarden_v2:migrate', JSON.stringify(local)],
@@ -383,6 +385,7 @@ test('дневная партия и отложенный сад сохраня�
   for (const remote of [
     { ...cloud, run: start(day.level) },
     { ...cloud, savedCampaign: start(500) },
+    { ...cloud, savedCampaign: { ...prior.run, sky: { peak: 1, drop: 'star' } } },
     { ...cloud, savedCampaign: null },
   ]) {
     const sdk = { ...p, remote }
