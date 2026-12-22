@@ -32,6 +32,36 @@ function environment(t, memory = new Map()) {
   return (fn) => cleanup.push(fn)
 }
 
+test('Таймер может писать в облако без localStorage, но не поверх чужой вкладки', (t) => {
+  const memory = new Map()
+  const cleanup = environment(t, memory)
+  const normal = storage({ identity: 'tab', write: async () => {} })
+  cleanup(normal.dispose)
+  memory.set('kotogarden_v2:tab', 'changed')
+  assert.equal(normal.isCurrent(true), false)
+  normal.state.music = false
+  assert.equal(normal.persist(true), false)
+  assert.equal(memory.get('kotogarden_v2:tab'), 'changed')
+  localStorage.getItem = () => {
+    throw new Error('Storage unavailable')
+  }
+  localStorage.setItem = () => {
+    throw new Error('Storage unavailable')
+  }
+  let left
+  const online = storage({
+    identity: 'cloud',
+    write: async (s) => {
+      left = s.run.timeLeft
+    },
+  })
+  cleanup(online.dispose)
+  assert.equal(online.isCurrent(), false)
+  assert.equal(online.isCurrent(true), true)
+  online.state.run.timeLeft = 0
+  assert.equal(online.persist(true), 'queued')
+  assert.equal(left, 0)
+})
 function setup(t, write) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const cleanup = environment(t)
