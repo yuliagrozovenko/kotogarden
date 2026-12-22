@@ -44,7 +44,14 @@ try {
     }
     const back = async (consumed = true) =>
       assert.equal(await page.evaluate(() => window.kotoAndroid.back()), consumed)
-    const loaded = () => page.waitForSelector('#game:not([hidden]):not([inert])')
+    const loaded = async () => {
+      await page.waitForSelector('.welcome-play')
+      await back(false)
+      await page.tap('[data-act=rules]')
+      await back()
+      await page.tap('.welcome-play')
+      await page.waitForSelector('#game:not([hidden]):not([inert])')
+    }
     await page.goto(origin)
     await loaded()
     await screenshot('1-board')

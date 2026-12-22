@@ -13,7 +13,7 @@ export function mobileControls({ pause, modal, settings, busy }) {
         return true
       }
       const nested = modal.querySelector(
-        '[data-act="back-records"],[data-act="cancel-fit"],[data-act="cancel-demo"],[data-act="map"],.glade-footer [data-act="back"]'
+        '[data-act="back-records"],[data-act="back-rules"],[data-act="cancel-fit"],[data-act="cancel-demo"],[data-act="map"],.glade-footer [data-act="back"]'
       )
       if (nested) nested.click()
       else if (modal.querySelector('[data-act="restart"]') || !modal.querySelector('[data-act="close"]'))

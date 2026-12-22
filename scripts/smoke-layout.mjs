@@ -27,6 +27,7 @@ try {
   }, profile)
   await page.goto(pathToFileURL(resolve('release/Kotogarden.html')).href)
   await page.waitForSelector('#game')
+  await page.tap('.welcome-play')
   await page.evaluate(() => document.fonts.ready)
   for (const size of extended ? sizes : ['280x500', '320x568', '480x320', '568x320', '412x915']) {
     const sweep = extended || size === '412x915'

@@ -138,6 +138,7 @@ try {
     const click = (name) => p.click('[data-act="' + name + '"]')
     const shop = async () => {
       await p.waitForSelector('.slot')
+      if (await p.isVisible('.welcome-play')) await p.click('.welcome-play')
       await p.click('#shop')
     }
     const profile = p.locator('.boutique strong').filter({ hasText: 'Профиль сайта' })
