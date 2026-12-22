@@ -3,6 +3,12 @@ const paw =
 const star =
   'M32 4Q35 4 41 21L59 23Q63 24 60 28L47 40L50 56Q50 61 46 59L32 51L17 59Q13 61 14 56L17 40L4 28Q0 24 5 23L23 21Q29 4 32 4Z'
 const icons = {
+  music:
+    '<path d="M22 13L55 6V43H49V20L28 25V49H22Z"/><ellipse cx="17" cy="49" rx="11" ry="9" transform="rotate(-17 17 49)"/><ellipse cx="44" cy="43" rx="11" ry="9" transform="rotate(-17 44 43)"/>',
+  clock:
+    '<path d="M26 5H38M32 6V13M49 16L54 11" fill="none" stroke="#ffb729" stroke-width="6"/><circle cx="32" cy="36" r="23" fill="#fff5d7" stroke="#ffb729" stroke-width="5"/><path d="M32 21V36L42 42" fill="none" stroke="#8b4218" stroke-width="5"/>',
+  padlock:
+    '<path d="M16 27V21A16 16 0 0 1 48 21V27" fill="none" stroke="#ffda75" stroke-width="7"/><rect x="8" y="24" width="48" height="34" rx="9" fill="url(#gold)" stroke="#713215" stroke-width="3"/><path fill="#8b441c" d="M28 42A6 6 0 1 1 36 42L38 51H26Z"/>',
   plan: '<path d="M7 14Q16 10 26 12L27 8Q28 5 32 5Q36 5 37 8L38 12Q48 10 57 14L53 55Q52 59 48 59H16Q12 59 11 55Z" fill="#8f4a27" stroke="#572d17" stroke-width="3"/><path d="M13 18H51L48 52H16Z" fill="#fff3cd"/><path d="M22 13H42L40 23H24Z" fill="#e69e31" stroke="#986021" stroke-width="2"/><path d="M20 33L23 36L29 29M20 45L23 48L29 41" fill="none" stroke="#4f922d" stroke-width="3.3"/><path d="M34 33H44M34 45H44" fill="none" stroke="#a8642a" stroke-width="3"/>',
 
   soil: '<path d="M7 39Q32 17 57 39L52 55H12Z" fill="#9e612f" stroke="#542f20" stroke-width="3"/><path d="M14 43Q24 35 33 42M32 46Q42 36 52 43" fill="none" stroke="#e8aa55" stroke-width="3"/><path d="M31 38V21" stroke="#496a2c" stroke-width="4"/><path d="M32 28Q13 30 14 12Q30 11 32 28M31 24Q30 8 50 9Q49 24 31 24Z" fill="#9ad34d" stroke="#346434" stroke-width="2"/>',

@@ -24,7 +24,92 @@ import {
   remaining,
   complete,
   readSave,
+  trayCapacity,
+  nextSlot,
+  buySlot,
+  prepareGarden,
+  timeLimit,
+  formatTime,
 } from '../src/game.js'
+
+test('Стартовая музыка, доступные места, покупка и уже оплаченный золотой лоток', () => {
+  const s = fresh()
+  assert.equal(s.music, true)
+  assert.equal(trayCapacity(s), 5)
+  assert.equal(trayCapacity(s, true), 8)
+  assert.equal(nextSlot(s, true), null)
+  assert.equal(buySlot(s, 6, true), false)
+  assert.equal(buySlot(s, 7), false)
+  assert.equal(buySlot(s, 6), true)
+  assert.equal(s.coins, 25)
+  assert.equal(buySlot(s, 6), false)
+  assert.equal(buySlot(s, 7), false)
+  assert.equal(s.coins, 25)
+  const restored = readSave(JSON.stringify(s))
+  assert.equal(trayCapacity(restored), 6)
+  restored.coins = 140
+  assert.equal(buySlot(restored, 7), true)
+  assert.equal(restored.coins, 0)
+  assert.equal(nextSlot(restored), null)
+  s.stars = Array(8).fill(3)
+  assert.equal(trayCapacity(s), 7)
+  assert.equal(nextSlot(s), null)
+})
+
+test('Гарантированный путь не требует покупки мест ни на одном из 500 уровней', () => {
+  const s = fresh()
+  for (let level = 1; level <= LEVELS; level++) {
+    s.run = start(level)
+    const capacity = trayCapacity(s)
+    assert.equal(capacity, level <= 3 ? 5 : level <= 8 ? 6 : 7)
+    const cells = layoutForRun(s.run)
+    for (const id of deal(s.run, cells)) {
+      assert.ok(pick(s.run, cells, id, capacity), 'уровень ' + level)
+      assert.ok(s.run.tray.length < capacity)
+    }
+    assert.ok(complete(s))
+  }
+})
+
+test('Старая партия, отмена, выключенная музыка и сохранение времени', () => {
+  const s = fresh()
+  delete s.traySlots
+  s.music = false
+  const cells = layout(1)
+  const partial = structuredClone(s)
+  for (const id of [0, 1, 2, 3]) assert.ok(pick(partial.run, cells, id))
+  const daily = { ...partial, run: start(20261222), savedCampaign: structuredClone(partial.run) }
+  prepareGarden(partial)
+  prepareGarden(daily)
+  assert.equal(trayCapacity(partial), 7)
+  assert.equal(daily.savedCampaign.legacyTray, true)
+  for (const f of [0, 1, 2, 5, 6, 4]) {
+    const id = s.run.board.findIndex((fruit, i) => fruit === f && free(cells, s.run.board, i))
+    assert.ok(pick(s.run, cells, id))
+  }
+  const legacy = readSave(JSON.stringify(s))
+  prepareGarden(legacy)
+  assert.equal(legacy.music, false)
+  assert.equal(trayCapacity(legacy), 7)
+  assert.ok(assist(legacy.run, cells, 'undo', trayCapacity(legacy)))
+  assert.equal(legacy.run.tray.length, 5)
+  legacy.run = start(1)
+  assert.equal(trayCapacity(legacy), 5)
+  assert.equal(timeLimit(start(10)), 0)
+  legacy.run = start(20261222)
+  assert.equal(timeLimit(legacy.run), 0)
+  assert.equal(trayCapacity(legacy), 7)
+  legacy.run = start(11)
+  legacy.stars = Array(10).fill(3)
+  assert.equal(formatTime(timeLimit(legacy.run)), '2:30')
+  assert.equal(formatTime(1), '0:01')
+  for (const left of [0, 13291, null, -1, 9999999]) {
+    legacy.run.timeLeft = left
+    const saved = readSave(JSON.stringify(legacy))
+    prepareGarden(saved)
+    assert.equal(saved.run.timeLeft, left === 0 || left === 13291 ? left : undefined)
+  }
+})
 
 function solve(r, cells) {
   const copy = [...r.board]

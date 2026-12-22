@@ -175,6 +175,9 @@ test('Геометрия, правила, награды и промежуточ
   const add = (value) => hash.update(JSON.stringify(value) + '\n')
   for (const level of levels) {
     const s = { ...fresh(), stars: Array(Math.min(level - 1, LEGACY_LEVELS)).fill(3), run: start(level) }
+    // Сравниваем с историческим форматом, где музыка была выключена и мест в профиле ещё не было.
+    s.music = false
+    delete s.traySlots
     const cells = layoutForRun(s.run)
     add([level, cells, s.run, season(level), traits(level)])
     for (const i of deal(s.run, cells)) {

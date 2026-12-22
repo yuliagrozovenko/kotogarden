@@ -272,6 +272,56 @@ h1 {
     0 0.09em 0 #76361b,
     0 0.13em 0.1em #37210777;
 }
+.readouts {
+  display: flex;
+  align-items: center;
+  gap: 3.8em;
+}
+#clock:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  border-radius: 3em;
+  padding: 0.15em 0.9em 0.15em 0.36em;
+  color: #fff8d7;
+  background: linear-gradient(#336854, #194634);
+  border: 0.27em solid #ffda71;
+  box-shadow:
+    0 0 0 0.22em #713711,
+    0 0.3em 0.35em #3b170b6b;
+}
+#clock b {
+  font-size: 2.4em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+#clock i {
+  width: 2.55em;
+  height: 2.55em;
+}
+#clock.urgent {
+  background: linear-gradient(#e34921, #ae1b13);
+  color: #fff;
+}
+#music[aria-pressed='false']::after {
+  content: '';
+  position: absolute;
+  width: 0.72em;
+  height: 0.075em;
+  border-radius: 1em;
+  background: #ffe9b8;
+  transform: rotate(45deg);
+  box-shadow: 0 0 0 0.035em #a24c18;
+}
+@container (max-aspect-ratio: 9/10) {
+  #game > .right {
+    --btn: min(10.1cqw, 56px);
+    gap: 1.24cqw;
+  }
+  .readouts:has(#clock:not([hidden])) .meter {
+    width: 22em;
+  }
+}
 .meter {
   position: relative;
   width: 28em;
@@ -388,6 +438,67 @@ h1 {
 }
 .slot.filled {
   border-color: #f7b755;
+}
+.slot.sealed {
+  font-size: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: repeating-linear-gradient(135deg, #7b3a1a 0 1.1em, #703215 1.1em 1.9em);
+  color: #fff0bc;
+}
+.slot.sealed svg {
+  width: 50%;
+  height: auto;
+  filter: drop-shadow(0 0.23em #521d14);
+}
+.slot.sealed b {
+  font-size: 1.97em;
+  text-shadow: 0 0.1em #532513;
+  white-space: nowrap;
+}
+.unlock-art {
+  width: 4em;
+  margin: 0.4em auto;
+  filter: drop-shadow(0 0.15em 0.12em #a9541c55);
+}
+.new-place {
+  color: #377417;
+  font-weight: 900;
+}
+.harvest-pop,
+.harvest-pop i {
+  position: absolute;
+  pointer-events: none;
+}
+.harvest-pop i {
+  width: 1em;
+  height: 1em;
+  left: -0.5em;
+  top: -0.5em;
+}
+.triple-tile {
+  border-radius: 17%;
+  background: linear-gradient(#fffef3, #ffebb3);
+  border: 0.04em solid #ffce64;
+  box-shadow:
+    inset 0 -0.054em #ffbf4d,
+    0 0.06em 0.09em #63300a69,
+    0 0 0.18em #fffab8;
+}
+.triple-petal {
+  color: var(--fruit);
+  filter: drop-shadow(0 0 0.03em #fff9c0);
+}
+.triple-halo {
+  border: 0.06em solid #fffadb;
+  border-radius: 100%;
+  background: radial-gradient(#fffeac, #ffffc4a1 50%, transparent 70%);
+  box-shadow: 0 0 0.15em var(--fruit);
+}
+.triple-cat {
+  filter: drop-shadow(0 0.04em 0.045em #ab440d99);
 }
 .fruit {
   display: block;
@@ -634,10 +745,14 @@ button:not(:disabled):not(.targets button):active {
     justify-content: center;
   }
   .garden {
-    flex-direction: row;
-    width: auto;
-    left: 40%;
-    gap: 0.3em;
+    left: 41%;
+    gap: 0;
+    font-size: min(3cqw, 17px);
+  }
+  .garden span {
+    width: 0.86em;
+    height: 0.86em;
+    font-size: var(--btn);
   }
   .tools {
     margin-top: 2em;
@@ -867,6 +982,10 @@ dialog .close {
   }
 }
 @container (9/10 < aspect-ratio <= 6/5) {
+  #game > .right {
+    --btn: min(8.1cqw, clamp(36px, 6.6cqh, 70px));
+    gap: 0.9cqw;
+  }
   #game > * {
     --btn: min(9.6cqw, clamp(43px, 6.6cqh, 70px));
     /* По бокам поля шириной 72em оставляем место кнопкам и отступам. */

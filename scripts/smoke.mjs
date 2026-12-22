@@ -11,6 +11,7 @@ async function open(
   mode,
   {
     flat = false,
+    clock = false,
     viewport = { width: 1280, height: 720 },
     seed = null,
     client = 'ok',
@@ -21,6 +22,7 @@ async function open(
   const page = context ? await context.newPage() : await browser.newPage({ viewport, hasTouch: true })
   if (context) await page.setViewportSize(viewport)
   page.setDefaultTimeout(7500)
+  if (clock) await page.clock.install()
   page.on('pageerror', (e) => errors.push(mode + ' ' + e.message))
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(mode + ' ' + m.text().slice(0, 200))
@@ -223,6 +225,64 @@ async function checkCompact(
 const act = (name) => '[data-act="' + name + '"]'
 const tiles = '.targets button'
 
+async function checkHarvest() {
+  const page = await open('web', { flat: true, viewport: { width: 390, height: 844 } })
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('kotogarden_v2:browser')))
+  assert.equal(await page.getAttribute('#music', 'aria-pressed'), 'true')
+  await page.tap('#music')
+  assert.equal((await read()).music, false)
+  assert.equal(await page.locator('.sealed').count(), 2)
+  await page.locator('.sealed').first().tap()
+  await page.tap(act('unlock-slot'))
+  assert.equal((await read()).coins, 25)
+  await page.reload()
+  await page.waitForSelector('#game')
+  assert.equal(await page.locator('.sealed').count(), 1)
+  assert.equal(await page.getAttribute('#music', 'aria-pressed'), 'false')
+  const ids = deal(start(1), layout(1))
+  for (const id of ids.slice(0, 3)) await page.locator(tiles).nth(id).tap()
+  await page.waitForSelector('.harvest-pop', { state: 'attached' })
+  assert.equal(await page.locator('.triple-tile').count(), 3)
+  await page.tap('#undo')
+  assert.equal(await page.locator('.filled').count(), 2)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.waitForSelector('.harvest-pop', { state: 'detached' })
+  await page.locator(tiles).nth(ids[2]).tap()
+  assert.equal(await page.locator('.harvest-pop').count(), 0)
+  await page.close()
+
+  const timed = await open('web', {
+    flat: true,
+    clock: true,
+    seed: { ...fresh(), run: start(11), stars: Array(10).fill(3) },
+  })
+  const label = () => timed.textContent('#time')
+  assert.equal(await label(), '2:30')
+  await timed.clock.fastForward(6000)
+  assert.equal(await label(), '2:30')
+  await timed
+    .locator(tiles + '[aria-disabled=false]:visible')
+    .first()
+    .click()
+  await timed.clock.fastForward(11000)
+  assert.notEqual(await label(), '2:30')
+  await timed.click('#settings')
+  const paused = await label()
+  await timed.clock.fastForward(180000)
+  assert.equal(await label(), paused)
+  await timed.click(act('resume'))
+  await timed.clock.fastForward(180000)
+  await timed.waitForSelector(act('again'))
+  assert.equal(await timed.textContent('#modal-title'), 'Время вышло')
+  await timed.reload()
+  await timed.waitForSelector(act('again'))
+  await timed.click(act('levels'))
+  await timed.click(act('11'))
+  await timed.click(act('begin'))
+  assert.equal(await label(), '2:30')
+  assert.equal(await timed.locator('.filled').count(), 0)
+  await timed.close()
+}
 async function checkGoals() {
   const seed = { ...fresh(), stars: [3] }
   const p = await open('web', { seed, flat: true, viewport: { width: 360, height: 600 } })
@@ -878,6 +938,8 @@ try {
   assert.equal(await legacy.textContent('#coins'), '237')
   await legacy.close()
   console.log('Legacy 1.0: progress, undo and fresh bloom rules after restart OK')
+  await checkHarvest()
+  console.log('Music, tray purchase, match animation, undo, timeout, pause, reload and retry OK')
   await checkGoals()
   console.log('Level goals: preview, safe hint, keyboard, touch and compact reduced motion OK')
   await checkGlade()
@@ -903,7 +965,7 @@ try {
   await web.tap('#magic')
   await web.close()
   const lose = await open('web', { flat: true })
-  for (const name of ['Клубника', 'Виноград', 'Лимон', 'Черника', 'Яблоко', 'Морковь', 'Клубника']) {
+  for (const name of ['Клубника', 'Виноград', 'Лимон', 'Черника', 'Яблоко']) {
     await lose
       .locator(tiles + '[aria-label="' + name + '"][aria-disabled=false]:visible')
       .first()
@@ -911,9 +973,9 @@ try {
   }
   await lose.waitForSelector(act('again'))
   await lose.click(act('undo'))
-  assert.equal(await lose.locator('.filled').count(), 6)
+  assert.equal(await lose.locator('.filled').count(), 4)
   await lose.click('#magic')
-  assert.equal(await lose.locator('.filled').count(), 5)
+  assert.equal(await lose.locator('.filled').count(), 3)
   await lose.close()
   console.log('Web: mobile, store, Canvas fallback, full tray and recovery OK')
   for (const mode of ['yandex', 'yandex-ads', 'yandex-restore', 'vk']) {

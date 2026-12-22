@@ -21,6 +21,7 @@
         </button>
       </div>
       <div class="top right">
+        <button class="round" id="music" aria-label="Музыка игры" title="Музыка игры" data-icon="music"></button>
         <button class="round" id="sound" aria-label="Звук" data-icon="sound"></button>
         <button class="round" id="settings" aria-label="Настройки" data-icon="gear"></button>
       </div>
@@ -32,7 +33,10 @@
           <span class="title"
             ><i data-icon="leaves"></i><strong id="level"></strong><i class="plan-mark" data-icon="plan"></i
           ></span>
-          <span class="meter"><i id="progress"></i><b id="score"></b><span data-icon="star"></span></span>
+          <span class="readouts">
+            <span class="meter"><i id="progress"></i><b id="score"></b><span data-icon="star"></span></span>
+            <span id="clock" role="timer" hidden><i data-icon="clock"></i><b id="time"></b></span>
+          </span>
         </button>
         <div id="tip" aria-live="polite"></div>
         <section id="stage" aria-label="Игровое поле">

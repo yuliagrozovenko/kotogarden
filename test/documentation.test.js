@@ -4,6 +4,14 @@ import { execFileSync } from 'node:child_process'
 import { readFile, stat } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 
+test('Черновик карточки Android совпадает с версией проекта и кодом сборки', async () => {
+  const pkg = JSON.parse(await readFile('package.json', 'utf8'))
+  const listing = JSON.parse(await readFile('promo/rustore/listing.json', 'utf8'))
+  const build = await readFile('scripts/android_apk.py', 'utf8')
+  assert.equal(listing.versionName, pkg.version)
+  assert.equal(listing.versionCode, Number(build.match(/^CODE = (\d+)$/m)?.[1]))
+})
+
 test('локальные ссылки и изображения в Markdown ведут в существующее дерево проекта', async () => {
   const files = execFileSync('git', ['ls-files', '-z', '*.md'], { encoding: 'utf8' })
     .split('\0')

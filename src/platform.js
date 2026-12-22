@@ -323,6 +323,8 @@ function runSignature(run) {
     run.bouquet,
     run.assists,
     run.mixes,
+    run.timeLeft,
+    run.legacyTray,
     p ? [p.id, p.fruit, p.tray, p.delivered, p.bouquet] : null,
   ])
 }
@@ -339,6 +341,7 @@ function retainsProgress(remote, local) {
     ) &&
     remote.daily >= local.daily &&
     remote.coins >= local.coins &&
+    (remote.traySlots ?? 5) >= (local.traySlots ?? 5) &&
     Object.keys(local.boosters).every((name) => remote.boosters[name] >= local.boosters[name]) &&
     runSignature(remote.run) === runSignature(local.run) &&
     runSignature(remote.savedCampaign) === runSignature(local.savedCampaign)
@@ -406,7 +409,21 @@ export function storage(platform) {
   if (reread) state = forceRemote ? structuredClone(confirmed) : rereadFallback
   const write = platform.write
   let inFlight = Promise.resolve()
+  // Пока вкладка была на паузе, другая могла открыть место за монеты.
+  // Проверяем также отложенные записи, не блокируя игру без localStorage.
+  function stale() {
+    if (lastLocal === undefined) return false
+    try {
+      if (localStorage.getItem(localKey) !== lastLocal) return true
+      return (
+        !hasData(lastLocal) && lastLegacy !== undefined && localStorage.getItem(legacyLocalKey) !== lastLegacy
+      )
+    } catch {
+      return false
+    }
+  }
   const cache = () => {
+    if (stale()) return false
     try {
       const raw = JSON.stringify(platform.server ? { ...state, serverRevision: platform.revision } : state)
       localStorage.setItem(localKey, raw)
@@ -437,6 +454,7 @@ export function storage(platform) {
       disposed ||
       writing ||
       !pending ||
+      stale() ||
       platform.progressUnavailable ||
       platform.conflict ||
       platform.uncertain
@@ -467,7 +485,8 @@ export function storage(platform) {
     timer = setTimeout(flush, 1700 * 2 ** retries)
   }
   function persist(immediate = false) {
-    if (disposed || platform.progressUnavailable || platform.conflict || platform.uncertain) return false
+    if (disposed || platform.progressUnavailable || platform.conflict || platform.uncertain || stale())
+      return false
     const savedTime = state.updated
     state.updated = Math.max(state.updated + 1, Date.now())
     const cached = cache()
@@ -482,10 +501,12 @@ export function storage(platform) {
     // Постановка в очередь не подтверждает, что запись уже принята облаком.
     return cached ? 'cached' : 'queued'
   }
-  function isCurrent() {
+  function isCurrent(allowCloudOnly = false) {
     // Не записываем новый стиль поверх более свежей партии в другой вкладке.
     // Это проверка конкретной копии на устройстве, а не слияние или блокировка аккаунта.
+    const cloudOnly = allowCloudOnly && !disposed && !!write && lastLocal === undefined
     try {
+      if (cloudOnly) return !localStorage.getItem(localKey) && !localStorage.getItem(flag)
       return (
         !disposed &&
         lastLocal !== undefined &&
@@ -497,7 +518,7 @@ export function storage(platform) {
             !localStorage.getItem(legacyLocalKey + ':reread')))
       )
     } catch {
-      return false
+      return cloudOnly
     }
   }
   if (platform.web && platform.server)

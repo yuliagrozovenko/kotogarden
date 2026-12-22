@@ -91,6 +91,56 @@ export function traits(level) {
 }
 export const costs = { undo: 25, shuffle: 35, magic: 50 }
 export const slotCount = 7
+export const slotMilestones = [3, 8]
+const slotPrices = [75, 140]
+export function gardenSlots(save) {
+  const earned = 5 + slotMilestones.filter((n) => save.stars.length >= n).length
+  return Math.max(earned, [6, 7].includes(save.traySlots) ? save.traySlots : 5)
+}
+export function trayCapacity(save, golden = false) {
+  if (golden) return slotCount + 1
+  if (save.run.level > LEVELS || save.run.legacyTray === true) return slotCount
+  return gardenSlots(save)
+}
+export function nextSlot(save, golden = false) {
+  const count = trayCapacity(save, golden)
+  if (count >= slotCount) return null
+  return { number: count + 1, after: slotMilestones[count - 5], cost: slotPrices[count - 5] }
+}
+export function buySlot(save, number, golden = false) {
+  const offer = nextSlot(save, golden)
+  if (!offer || offer.number !== number || save.coins < offer.cost) return false
+  save.coins -= offer.cost
+  save.traySlots = number
+  return true
+}
+
+export function timeLimit(run) {
+  if (run.level < 11 || run.level > LEVELS) return 0
+  const [base, perTile] = run.level <= 20 ? [45, 2.5] : run.level <= 50 ? [35, 2.25] : [30, 2]
+  return Math.ceil((base + perTile * run.board.length + (traits(run.level).boss ? 15 : 0)) / 5) * 5000
+}
+export function formatTime(ms) {
+  const seconds = Math.ceil(ms / 1000)
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+}
+// Начатую до обновления раскладку можно доиграть с прежней вместимостью.
+export function prepareGarden(save) {
+  for (const run of [save.run, save.savedCampaign]) {
+    if (!run) continue
+    const slots = gardenSlots(save)
+    if (
+      save.traySlots === undefined &&
+      slots < slotCount &&
+      (run.board.includes(-1) || run.mixes > 0 || run.assists > 0)
+    )
+      run.legacyTray = true
+    const limit = timeLimit(run)
+    if (!limit || !Number.isSafeInteger(run.timeLeft) || run.timeLeft < 0 || run.timeLeft > limit)
+      delete run.timeLeft
+  }
+  if (![5, 6, 7].includes(save.traySlots)) save.traySlots = 5
+}
 
 export function today(date = new Date()) {
   return date.getFullYear() * 10000 + (date.getMonth() + 1) * 100 + date.getDate()
@@ -432,6 +482,9 @@ function deliver(run, f) {
   if (f === run.target && run.board.length / 3 - remaining(run) <= 5) run.delivered = true
 }
 
+export function magicFruit(run) {
+  return run.tray.find((f, i, a) => a.indexOf(f) !== i) ?? run.tray[0] ?? run.board.findLast((f) => f !== -1)
+}
 export function assist(run, cells, name, capacity = slotCount) {
   if (name === 'undo') {
     if (!run.previous) return false
@@ -445,8 +498,7 @@ export function assist(run, cells, name, capacity = slotCount) {
     run.mixes++
     deal(run, cells)
   } else if (name === 'magic') {
-    const target =
-      run.tray.find((f, i, a) => a.indexOf(f) !== i) ?? run.tray[0] ?? run.board.findLast((f) => f !== -1)
+    const target = magicFruit(run)
     if (target === undefined) return false
     run.tray = run.tray.filter((f) => f !== target)
     let needed = run.board.filter((f) => f === target).length % 3 || 3
@@ -472,7 +524,8 @@ export function fresh() {
     coins: 100,
     boosters: { undo: 3, shuffle: 3, magic: 3 },
     sound: true,
-    music: false,
+    music: true,
+    traySlots: 5,
     run: start(1),
     savedCampaign: null,
   }
