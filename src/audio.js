@@ -88,25 +88,144 @@ const cues = {
   ],
 }
 
-export const MAX_VOICES = 16
-export const MUSIC_GAIN = 0.34
+// Для всех трёх плиток одного плода сохраняем тембр и характер интервалов.
+// Последнее число у ноты — скольжение высоты в центах.
+const fruitSounds = [
+  // Клубника — упругий двойной прыжок.
+  [
+    [0, 74, 0.105, 0.145, 'sine', 360],
+    [0.055, 81, 0.155, 0.103, 'sine', 130],
+  ],
+  // Виноград — три капли вниз.
+  [
+    [0, 86, 0.096, 0.105, 'sine', -160],
+    [0.045, 81, 0.094, 0.107, 'sine', -140],
+    [0.101, 78, 0.119, 0.105, 'sine', -120],
+  ],
+  // Лимон — скользящий свист с искрой.
+  [
+    [0, 71, 0.188, 0.098, 'sine', 1120],
+    [0.098, 90, 0.076, 0.054, 'triangle'],
+  ],
+  // Вишня — два колокольчика.
+  [
+    [0, 79, 0.225, 0.094, 'triangle'],
+    [0.007, 91, 0.106, 0.028, 'sine'],
+    [0.092, 83, 0.202, 0.096, 'sine'],
+  ],
+  // Морковь — сухой щелчок и хлопок.
+  [
+    [0, 66, 0.059, 0.142, 'triangle', -730],
+    [0.072, 54, 0.111, 0.15, 'triangle', -440],
+  ],
+  // Яблоко — деревянный ксилофон.
+  [
+    [0, 69, 0.156, 0.133, 'triangle'],
+    [0.003, 88, 0.062, 0.046, 'sine'],
+    [0.061, 76, 0.12, 0.078, 'triangle'],
+  ],
+  // Черника — низкий пузырёк с отскоком.
+  [
+    [0, 61, 0.125, 0.15, 'sine', 720],
+    [0.085, 73, 0.13, 0.109, 'sine', -630],
+  ],
+  // Арбуз — полый гулкий удар.
+  [
+    [0, 55, 0.21, 0.153, 'triangle', -820],
+    [0.012, 62, 0.135, 0.095, 'sine', -420],
+  ],
+  // Тыква — два удара по барабану.
+  [
+    [0, 60, 0.092, 0.153, 'triangle', -320],
+    [0.106, 48, 0.195, 0.175, 'sine', -390],
+  ],
+  // Груша — мягкое созвучие.
+  [
+    [0, 76, 0.238, 0.105, 'sine'],
+    [0.025, 80, 0.222, 0.068, 'sine'],
+    [0.062, 83, 0.196, 0.05, 'sine'],
+  ],
+  // Грибы — пружинка.
+  [
+    [0, 65, 0.138, 0.13, 'triangle', 500],
+    [0.07, 72, 0.184, 0.114, 'sine', -950],
+  ],
+  // Кукуруза — лопающиеся зёрна.
+  [
+    [0, 72, 0.063, 0.118, 'triangle', 360],
+    [0.042, 84, 0.058, 0.074, 'sine', 430],
+    [0.11, 79, 0.078, 0.115, 'triangle', 340],
+  ],
+]
+
+export function fruitCue(fruit, stage = 1) {
+  const notes = fruitSounds[fruit]
+  if (!notes) return []
+  const lift = stage === 3 ? 5 : stage === 2 ? 2 : 0
+  const cue = notes.map(([delay, note, length, volume, wave, bend]) => [
+    delay,
+    note + lift,
+    length,
+    volume,
+    wave,
+    'fruit',
+    bend,
+  ])
+  if (stage === 3) {
+    const root = notes[0][1] > 78 ? notes[0][1] - 12 : notes[0][1]
+    cue.push([0.165, root + 7, 0.21, 0.112, 'triangle'], [0.235, root + 12, 0.32, 0.119, 'sine'])
+  }
+  return cue
+}
+
+// Два коротких шумовых тембра на контекст. Фиксированные фазы делают
+// офлайн-рендер и игру одинаковыми, без загрузки барабанных семплов.
+const drums = new WeakMap()
+function drum(engine, part) {
+  if (!drums.has(engine)) drums.set(engine, {})
+  const bank = drums.get(engine)
+  if (!bank[part]) {
+    const real = new Float32Array(96),
+      imag = new Float32Array(96)
+    const rim = part === 'rim'
+    if (rim) imag[3] = 3.8
+    for (let i = rim ? 7 : 35; i < (rim ? 44 : 96); i++) {
+      const phase = i * i * 1.71
+      real[i] = Math.cos(phase)
+      imag[i] = Math.sin(phase)
+    }
+    bank[part] = engine.createPeriodicWave(real, imag)
+  }
+  return bank[part]
+}
+
+export const MAX_VOICES = 24
+const rewardReserve = Math.max(...['order', 'flower', 'win'].map((name) => cues[name][0].length))
+export const MUSIC_GAIN = 0.44
 export const MASTER_GAIN = 0.78
 const quiet = 0.0001
 
 // Тот же синтез для живой игры и локального рендера фрагментов.
 export function startGardenVoice(engine, destination, event, music, ended, offset = 0) {
-  const [delay, midi, duration, volume, type] = event
+  const [delay, midi, duration, volume, type, part, bend] = event
   const at = offset + delay
   const osc = engine.createOscillator()
   const amp = engine.createGain()
   const v = { osc, amp, at, end: at + duration + 0.015 }
-  osc.type = type
+  const percussion = part === 'kick' || part === 'rim' || part === 'shaker'
+  if (type === 'custom') osc.setPeriodicWave(drum(engine, part))
+  else osc.type = type
   osc.frequency.value = 440 * 2 ** ((midi - 69) / 12)
+  if (percussion || bend) {
+    const kick = part === 'kick'
+    osc.detune.setValueAtTime(kick ? 780 : 0, at)
+    osc.detune.linearRampToValueAtTime(kick ? -1050 : (bend ?? -470), at + (kick ? 0.064 : duration * 0.78))
+  }
   amp.gain.value = quiet
   amp.gain.setValueAtTime(quiet, at)
-  const attack = music ? 0.023 : 0.009
+  const attack = percussion ? 0.003 : music && part !== 'bass' ? 0.023 : 0.009
   amp.gain.exponentialRampToValueAtTime(volume, at + attack)
-  if (music) {
+  if (music && !percussion) {
     amp.gain.exponentialRampToValueAtTime(volume * 0.52, at + duration * 0.55)
   }
   amp.gain.exponentialRampToValueAtTime(quiet, at + duration)
@@ -338,12 +457,25 @@ export function createAudio(
     unlock()
   }
 
-  function play(type = 'ui') {
+  function play(type = 'ui', fruit, stage = 1) {
     if (!gains.effects || engine?.state !== 'running' || prefs.paused) return
+    let at = engine.currentTime + 0.006
+    if (Number.isInteger(fruit) && fruitSounds[fruit]) {
+      // При очень быстрых ходах сначала сокращаем украшения плода.
+      // Первую ноту пропускаем только если она вытеснит награду этого хода.
+      const basic = type === 'tile' || type === 'match'
+      const extra = basic ? 1 : cues[type][0].length
+      for (const [i, note] of fruitCue(fruit, stage).entries()) {
+        const reserve = i === 0 ? extra : rewardReserve
+        if (voices.size >= MAX_VOICES - reserve) break
+        voice('effects', at, note)
+      }
+      if (basic) return
+      at += 0.105
+    }
     const patterns = cues[type]
     if (!patterns) return
     const index = (counts[type] = ((counts[type] ?? -1) + 1) % patterns.length)
-    const at = engine.currentTime + 0.006
     for (const note of patterns[index]) voice('effects', at, note)
   }
   return { state, play, unlock, playRecord, stopRecord }

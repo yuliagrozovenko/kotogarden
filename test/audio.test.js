@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createAudio, MAX_VOICES } from '../src/audio.js'
+import { createAudio, MAX_VOICES, fruitCue } from '../src/audio.js'
+import { deal, fruitNames, layout, pick, start, LEVELS } from '../src/game.js'
 import { composeGardenScore } from '../src/score.js'
 
 class Param {
@@ -11,6 +12,9 @@ class Param {
     this.value = value
   }
   exponentialRampToValueAtTime() {}
+  linearRampToValueAtTime(value, at) {
+    this.ramp = { value, at }
+  }
   cancelAndHoldAtTime(time) {
     this.canceled.push(time)
   }
@@ -26,6 +30,9 @@ class AudioMock {
   destination = {}
   currentTime = 0
   oscillators = []
+  createPeriodicWave(real, imag) {
+    return { real, imag }
+  }
   channels = []
   createGain() {
     const node = {
@@ -42,6 +49,11 @@ class AudioMock {
   createOscillator() {
     const osc = {
       frequency: { value: 0 },
+      detune: new Param(),
+      setPeriodicWave(wave) {
+        this.type = 'custom'
+        this.wave = wave
+      },
       connect(to) {
         this.output = to
         return to
@@ -128,7 +140,8 @@ test('затухание выключает оба канала на паузе,
   x.unlock()
   x.context.advance(0.1)
   x.play('match')
-  assert.ok(x.context.oscillators.some((osc) => osc.ends >= 1))
+  const sustain = composeGardenScore(1).events[0][2]
+  assert.ok(sustain > 0.5 && x.context.oscillators[0].ends >= sustain + 0.07)
   const original = x.context.oscillators.length
   x.state(prefs, true, true)
   assert.equal(x.timers.size, 0)
@@ -201,11 +214,36 @@ test('поздний resume не запускает ничего, если в о
   assert.ok(x.context.oscillators.length > 0)
 })
 
-const atStart = (score, bar = 0) => {
+test('все 12 плодов звучат по-разному, вторая плитка и тройка развивают мотив', () => {
+  const signatures = new Set()
+  for (const [fruit, name] of fruitNames.entries()) {
+    const x = setup()
+    x.state({ sound: true, effects: true, music: false }, false, true, 1)
+    x.unlock()
+    for (const stage of [1, 2, 3]) {
+      const first = x.context.oscillators.length
+      x.play(stage === 3 ? 'match' : 'tile', fruit, stage)
+      const notes = x.context.oscillators.slice(first)
+      assert.equal(notes.length, fruitCue(fruit, stage).length)
+      assert.ok(notes.length >= (stage === 3 ? 4 : 2), name)
+      signatures.add(
+        JSON.stringify(notes.map((v) => [v.frequency.value, v.type, v.starts, v.detune.ramp?.value]))
+      )
+    }
+    const before = x.context.oscillators.length
+    x.state({ sound: true, effects: false, music: true }, false, true, 1)
+    const music = x.context.oscillators.length
+    assert.ok(music > before)
+    x.play('tile', fruit)
+    assert.equal(x.context.oscillators.length, music)
+  }
+  assert.equal(signatures.size, fruitNames.length * 3)
+})
+const atStart = (score, bar = 0, window = 0.12) => {
   const first = score.starts[bar]
   return score.events
     .slice(first)
-    .filter(([at]) => at - score.events[first][0] < 0.12)
+    .filter(([at]) => at - score.events[first][0] < window)
     .map((event) => Math.round(440 * 2 ** ((event[1] - 69) / 12)))
 }
 const notesOf = (oscillators) => oscillators.map((osc) => Math.round(osc.frequency.value))
@@ -246,7 +284,7 @@ test('партитура компилируется один раз на кар�
   x.state(prefs, false, true, 500)
   assert.deepEqual(calls, [1, 500])
   assert.equal(x.timers.size, 1)
-  assert.deepEqual(notesOf(x.context.oscillators.slice(swap)), atStart(composeGardenScore(500)))
+  assert.deepEqual(notesOf(x.context.oscillators.slice(swap)), atStart(composeGardenScore(500), 0, 1.15))
   assert.ok(x.context.oscillators.slice(0, swap).every((note) => note.ends <= now + 0.051))
   x.state({ ...prefs, music: false }, false, true, 241)
   assert.deepEqual(calls, [1, 500])
@@ -381,6 +419,47 @@ test('первая раздача после смены поля: задержк
   assert.equal(x.timers.size, 0)
 })
 
+test('быстрый сбор на всех картах сохраняет первую ноту и сигнал награды', () => {
+  for (const interval of [80, 125])
+    for (let level = 1; level <= LEVELS; level++) {
+      const cells = layout(level),
+        run = start(level),
+        x = setup()
+      x.state({ sound: true, music: true }, false, true, level)
+      x.unlock()
+      let tick = 85,
+        elapsed = 0
+      for (const id of deal(run, cells).slice(0, 18)) {
+        elapsed += interval
+        while (tick <= elapsed) {
+          x.tick(tick / 1000)
+          tick += 85
+        }
+        const time = elapsed / 1000
+        x.context.advance(time)
+        const had = run.bouquet,
+          delivered = run.delivered
+        const { fruit, slot, matched } = pick(run, cells, id)
+        const stage = matched ? 3 : run.tray[slot - 1] === fruit ? 2 : 1
+        const cue =
+          !delivered && run.delivered
+            ? 'order'
+            : !had && run.bouquet
+              ? 'flower'
+              : cells[id].key
+                ? 'key'
+                : matched
+                  ? 'match'
+                  : 'tile'
+        const before = x.context.oscillators.length
+        x.play(cue, fruit, stage)
+        const notes = x.context.oscillators.slice(before)
+        assert.ok(notes[0]?.starts < time + 0.02, 'Нет ноты на уровне ' + level)
+        const reward = { order: [392, 494, 587, 988], key: [784, 1175], flower: [880, 1175, 1480] }[cue]
+        if (reward) assert.deepEqual(notesOf(notes.slice(-reward.length)), reward)
+      }
+    }
+})
 test('быстрые переходы не занимают слоты отменёнными нотами, остаётся место для тройки и заказа', () => {
   const prefs = { sound: true, music: true, effects: true }
   const x = setup()
@@ -399,10 +478,13 @@ test('быстрые переходы не занимают слоты отме�
   }
   x.state(prefs, false, true, 16)
   const before = pending().length
-  x.play('tile')
-  x.play('match')
-  x.play('order')
-  assert.equal(pending().length, before + 9)
+  x.play('tile', 9, 1)
+  x.play('tile', 9, 2)
+  x.play('match', 9, 3)
+  assert.ok(pending().length > before && pending().length <= MAX_VOICES - 4)
+  x.play('order', 9, 3)
+  assert.deepEqual(notesOf(pending().slice(-4)), [392, 494, 587, 988])
+  for (let i = pending().length; i < MAX_VOICES; i++) x.play('ui')
   assert.equal(pending().length, MAX_VOICES)
   x.play('ui')
   assert.equal(pending().length, MAX_VOICES)

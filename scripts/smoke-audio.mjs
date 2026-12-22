@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { unzipSync } from 'fflate'
 import { launchBrowser } from './browser.mjs'
-import { bouquetTrail, deal, fresh, layout, pick, start } from '../src/game.js'
+import { blocked, bouquetTrail, deal, fresh, fruitNames, layout, pick, start } from '../src/game.js'
+import { fruitCue } from '../src/audio.js'
 import { composeGardenScore } from '../src/score.js'
 
 const browser = await launchBrowser()
@@ -126,6 +127,61 @@ async function quiet(p) {
   assert.ok(await p.evaluate(() => window.kotoAudio.peak() < 0.001))
 }
 
+async function harvest() {
+  const paths = new Set(),
+    marks = new Set()
+  // В этих раскладках есть по три открытые плитки нужного вида без ключа.
+  const levels = [1, 1, 1, 10, 1, 2, 1, 7, 14, 31, 30, 73]
+  assert.equal(levels.length, fruitNames.length)
+  for (const [fruit, level] of levels.entries()) {
+    const run = start(level),
+      cells = layout(level)
+    const ids = run.board
+      .flatMap((f, i) => (f === fruit && !cells[i].key && !blocked(run, cells, i) ? [i] : []))
+      .slice(0, 3)
+    assert.equal(ids.length, 3, fruitNames[fruit])
+    const p = await open('web', { width: 390, height: 844 }, true, {
+      run,
+      music: false,
+      stars: Array(level - 1).fill(3),
+    })
+    await p.tap('#settings')
+    await p.tap(act('resume'))
+    await p.evaluate(() => {
+      const native = Element.prototype.animate
+      window.tapArt = []
+      Element.prototype.animate = function (frames, options) {
+        if (this.matches('.flying'))
+          window.tapArt.push({
+            turns: frames.map((f) => f.transform.match(/rotate\(([^)]+)\)/)[1]),
+            mark: document.querySelector('.fruit-dust path').getAttribute('d'),
+          })
+        if (this.matches('.triple-cat')) window.burst = this.closest('.harvest-pop').dataset.fruit
+        return native.call(this, frames, options)
+      }
+    })
+    for (const [n, id] of ids.entries()) {
+      const startAt = (await readNotes(p)).length
+      await p.locator(tiles).nth(id).tap()
+      const cue = fruitCue(fruit, n + 1).map(([, note, , , wave]) => [
+        Math.round(440 * 2 ** ((note - 69) / 12)),
+        wave,
+      ])
+      assert.deepEqual((await readNotes(p)).slice(startAt, startAt + cue.length), cue, fruitNames[fruit])
+    }
+    const { art, burst } = await p.evaluate(() => ({ art: window.tapArt, burst: window.burst }))
+    assert.equal(art.length, 3)
+    assert.equal(burst, String(fruit))
+    paths.add(art[0].turns.join())
+    marks.add(art[0].mark)
+    assert.equal(await p.locator('.filled').count(), 0)
+    await p.waitForSelector('.flying,.fruit-dust,.harvest-pop', { state: 'detached' })
+    await p.close()
+  }
+  assert.equal(paths.size, fruitNames.length)
+  assert.equal(marks.size, fruitNames.length)
+  console.log('12 fruits: three taps each, distinct audio, motion, particles and clean tray OK')
+}
 async function mobile() {
   const p = await open('web', { width: 320, height: 600 }, true, { music: true, effects: false })
   const route = deal(start(1), layout(1))
@@ -333,7 +389,11 @@ async function awards() {
       )
     }
     const pitches = (await readNotes(p)).slice(from).map(([hz]) => hz)
-    assert.deepEqual(scene.victory ? pitches.slice(-scene.expected.length) : pitches, scene.expected)
+    if (!scene.muted && !scene.victory) {
+      const fruit = scene.before.board[scene.id]
+      const motif = fruitCue(fruit, 3).map(([, note]) => Math.round(440 * 2 ** ((note - 69) / 12)))
+      assert.deepEqual(pitches, [...motif, ...scene.expected])
+    } else assert.deepEqual(scene.muted ? pitches : pitches.slice(-scene.expected.length), scene.expected)
     await p.close()
   }
 }
@@ -462,6 +522,7 @@ async function album() {
 }
 
 try {
+  await harvest()
   await mobile()
   await desktop()
   await mapMusic()

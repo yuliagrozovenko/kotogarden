@@ -78,17 +78,40 @@ test('гармоническое разрешение, слышимый диап
       for (const [at, midi, duration, volume, wave, part] of set) {
         assert.ok(duration > 0.08 && at >= 0 && at + duration + 0.015 < (b + 1) * score.bar)
         assert.ok(Number.isInteger(midi) && midi >= 38 && midi <= 94)
-        assert.ok(volume > 0 && volume < 0.2 && ['sine', 'triangle'].includes(wave))
-        if (part !== 'lead') assert.ok(allowed.includes(wrap(midi - score.key)), 'аккорд ' + id + ':' + b)
+        const noise = part === 'shaker' || part === 'rim'
+        assert.ok(
+          volume > 0 && volume < 0.2 && (noise ? wave === 'custom' : ['sine', 'triangle'].includes(wave))
+        )
+        if (!noise && part !== 'lead' && part !== 'kick')
+          assert.ok(allowed.includes(wrap(midi - score.key)), 'аккорд ' + id + ':' + b)
         const from = at - 0.19
         max = Math.max(max, score.events.filter((e) => e[0] <= at && e[0] + e[2] + 0.015 >= from).length)
       }
     }
     assert.ok(score.events.every((e, i, all) => i === 0 || all[i - 1][0] <= e[0]))
-    assert.ok(score.events.length <= 80)
+    assert.ok(score.events.filter((e) => !['kick', 'shaker', 'rim'].includes(e[5])).length <= 80)
+    assert.ok(score.events.length <= 140)
+    assert.ok(score.events.filter((e) => e[0] < 1.15).length <= 14)
     assert.ok(score.duration - (notes.at(-1)[0] + notes.at(-1)[2]) >= 0.45)
   }
-  assert.ok(max <= 8, 'в пуле из 16 голосов остаётся запас для эффектов: ' + max)
+  assert.ok(max <= 10, 'оставляем запас для эффектов: ' + max)
+})
+
+test('ритм во всех темах, включая задание дня, меняется по фразам и не перебивает конец петли', () => {
+  for (let id = 1; id <= LEVELS + 1; id++) {
+    const s = composeGardenScore(id)
+    assert.ok(s.step >= 0.24 && s.step <= 0.3)
+    const bars = s.starts.map((from, i) =>
+      s.events.slice(from, s.starts[i + 1]).filter((e) => ['kick', 'shaker', 'rim'].includes(e[5]))
+    )
+    for (const [n, bar] of bars.entries()) {
+      assert.equal(bar[0][0], s.bar * n)
+      assert.equal(bar[0][5], 'kick')
+      if (n < 7) assert.ok(bar.some((e) => e[5] === 'shaker') && bar.some((e) => e[5] === 'rim'))
+    }
+    assert.ok(bars[3].length > bars[7].length)
+    assert.ok(bars[7].every((e) => e[0] + e[2] < s.duration - 0.45))
+  }
 })
 
 test('порядок посещения, повтор карты и отдельное семейство дневного задания', () => {

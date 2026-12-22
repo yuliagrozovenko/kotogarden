@@ -290,6 +290,7 @@ async function checkHarvest() {
   await page.waitForSelector('.harvest-pop', { state: 'detached' })
   await page.locator(tiles).nth(ids[2]).tap()
   assert.equal(await page.locator('.harvest-pop').count(), 0)
+  assert.equal(await page.locator('.fruit-dust,.flying').count(), 0)
   await page.close()
 
   const timed = await open('web', {
