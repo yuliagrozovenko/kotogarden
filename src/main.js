@@ -43,6 +43,7 @@ import {
   formatTime,
 } from './game.js'
 import { celebrateTriple } from './triple.js'
+import { welcome } from './welcome.js'
 import { icon, paintIcons } from './icons.js'
 import { createBoard, decoded, fruitIcon, motionPreference, reduced } from './board.js'
 import { gardenRecord } from './record.js'
@@ -160,6 +161,13 @@ document.addEventListener(
 )
 
 function toast(message) {
+  const notice = modal.open && modal.querySelector('.welcome [role="status"]')
+  if (notice) {
+    const previous = notice.textContent
+    notice.textContent = message
+    setTimeout(() => (notice.textContent = previous), 2200)
+    return
+  }
   clearTimeout(toastTimer)
   $('toast').textContent = message
   $('toast').className = 'visible'
@@ -497,7 +505,7 @@ function enter(run) {
   cells = layoutForRun(run)
   persist(true)
   update(true)
-  hide()
+  launch()
 }
 function go(level) {
   if (daily() && level <= LEVELS) {
@@ -542,7 +550,52 @@ function show(title, html, handlers, closable = true) {
   modal.scrollTop = 0
   sync()
 }
+// Пока открыт раздел из главного меню, закрытие возвращает к его кнопке.
+// Только явное начало, выбор уровня или продолжение выводит на поле.
+let homeOrigin = ''
+// Системное закрытие dialog иногда нельзя отменить. Скрытое поле без меню недопустимо.
+modal.addEventListener('close', () => {
+  if (homeOrigin && !modal.open) home(homeOrigin)
+})
+function home(focus = 'resume') {
+  homeOrigin = focus
+  document.body.classList.add('at-home')
+  const open = (key, fn) => () => {
+    homeOrigin = key
+    fn()
+    if (!modal.contains(document.activeElement)) focusDialogTitle()
+  }
+  const result = finished() || full() || expired()
+  const { title, html } = welcome(save, daily(), result, sdk.progressUnavailable)
+  show(
+    title,
+    html,
+    {
+      resume: launch,
+      levels: open('levels', () => map()),
+      store: open('store', () => shop()),
+      rules: open('rules', fieldNotes),
+      options: open('options', settings),
+      volume: (_, event) => {
+        toggleSound(event)
+        home('volume')
+      },
+    },
+    false
+  )
+  focusHome()
+}
+function focusHome() {
+  if (modal.querySelector('.welcome'))
+    modal.querySelector('[data-act="' + homeOrigin + '"]')?.focus({ preventScroll: true })
+}
+function launch() {
+  homeOrigin = ''
+  document.body.classList.remove('at-home')
+  hide()
+}
 function hide() {
+  if (homeOrigin) return home(homeOrigin)
   modal.close()
   sync()
   if (finished()) victory({ stars: save.run.assists === 0 ? 3 : save.run.assists <= 2 ? 2 : 1, coins: 0 })
@@ -688,18 +741,23 @@ function changeAudio(type) {
 
 function settings() {
   show(
-    'Котосад',
+    homeOrigin ? 'Настройки' : 'Котосад',
     accountInfo() +
-      action('resume', 'Продолжить') +
-      action('restart', 'Начать заново', 'blue') +
-      action('levels', 'Мой сад', 'blue') +
+      (homeOrigin
+        ? ''
+        : action('resume', 'Продолжить') +
+          action('home', 'Главное меню', 'blue') +
+          action('restart', 'Начать заново', 'blue') +
+          action('levels', 'Мой сад', 'blue')) +
       action('theme', 'Времена года', 'blue') +
       audioOptions() +
-      action('rules', 'Как играть', 'violet'),
+      (homeOrigin ? action('back', 'Главное меню') : action('rules', 'Как играть', 'violet')),
     {
       login,
       theme: themes,
       resume: hide,
+      home: () => home(),
+      back: hide,
       restart: () => confirmRestart(save.run.level),
       levels: () => map(),
       music: () => changeAudio('music'),
@@ -717,6 +775,7 @@ function settings() {
 // Памятка открывается внутри меню; возвращаем фокус на её исходную кнопку.
 function fieldNotes() {
   const back = () => {
+    if (homeOrigin) return hide()
     settings()
     modal.querySelector('[data-act="rules"]').focus()
   }
@@ -839,7 +898,7 @@ function showGoals(preview = null, page = preview?.page) {
         .join('') +
       '</dl></details>'
 
-  const handlers = { resume: hide }
+  const handlers = { resume: launch }
   if (preview) {
     handlers.begin = preview.begin
     html += action('begin', 'Играть')
@@ -847,7 +906,7 @@ function showGoals(preview = null, page = preview?.page) {
     const hint = openTriple(r, cells, capacity(), order?.state === 'active' ? order.fruit : undefined)
     if (hint) {
       handlers.hint = () => {
-        hide()
+        launch()
         draw.suggest(hint.ids)
         toast(
           'Тройка · ' +
@@ -1306,8 +1365,10 @@ function victory(result, newBouquet = false) {
       action('next', follows ? trailLabel(missing) : label) +
       (chapterEnd ? action('glade', newBouquet ? 'Букет главы · На поляну' : 'Поляна кота', 'blue') : '') +
       (missing && !follows && !retry ? action('trail', trailLabel(missing), 'blue') : '') +
-      action('replay', retry ? 'Ещё раз за букетом' : 'Сыграть ещё', 'blue'),
+      action('replay', retry ? 'Ещё раз за букетом' : 'Сыграть ещё', 'blue') +
+      action('home', 'Главное меню', 'blue'),
     {
+      home: () => home(),
       next: () => (daily() ? go(save.savedCampaign?.level || 1) : last ? map() : go(save.run.level + 1)),
       glade: () => glade(() => victory(result, newBouquet), 'К итогам уровня'),
       trail: () => go(missing),
@@ -1326,8 +1387,9 @@ function timeUp() {
       formatTime(timeLimit(save.run)) +
       '. Часы пойдут с первого хода.</p>' +
       action('again', 'Попробовать снова') +
-      action('levels', 'Мой сад', 'blue'),
-    { again: () => go(save.run.level), levels: () => map() },
+      action('levels', 'Мой сад', 'blue') +
+      action('home', 'Главное меню', 'blue'),
+    { again: () => go(save.run.level), levels: () => map(), home: () => home() },
     false
   )
 }
@@ -1371,11 +1433,17 @@ function slotOffer(requested, back = hide) {
         }
         update()
         hide()
-        const rect = $('tray').children[offer.number - 1].getBoundingClientRect()
-        sparkle(rect.x + rect.width / 2, rect.y + rect.height / 2, 12)
-        $('heading').focus({ preventScroll: true })
+        if (!homeOrigin) {
+          const rect = $('tray').children[offer.number - 1].getBoundingClientRect()
+          sparkle(rect.x + rect.width / 2, rect.y + rect.height / 2, 12)
+          $('heading').focus({ preventScroll: true })
+        }
         if (status === 'queued') {
-          show('Сохранение места', '<p>' + queuedGlade + '</p>' + action('back', 'К игре'), { back: hide })
+          show(
+            'Сохранение места',
+            '<p>' + queuedGlade + '</p>' + action('back', homeOrigin ? 'Главное меню' : 'К игре'),
+            { back: hide }
+          )
         } else toast('Место №' + offer.number + ' открыто')
       },
     }
@@ -1392,8 +1460,10 @@ function failure() {
       (nextSlot(save, sdk.golden) ? action('space', 'Открыть ещё место') : '') +
       (save.run.previous ? action('undo', 'Отменить ход · ' + save.boosters.undo, 'blue') : '') +
       action('magic', 'Собрать тройку · ' + save.boosters.magic, 'violet') +
-      action('again', 'Начать заново'),
+      action('again', 'Начать заново') +
+      action('home', 'Главное меню', 'blue'),
     {
+      home: () => home(),
       space: () => slotOffer(),
       undo: () => use('undo'),
       magic: () => use('magic'),
@@ -1410,7 +1480,7 @@ function shop(message = '') {
       '<p>Завершите сверку сохранения: проверьте подключение и обновите игру.</p>' +
         (sdk.golden ? '<p>Золотой лоток активен</p>' : '') +
         (sdk.effect ? '<p>Оформление «Светлячки» доступно</p>' : '') +
-        action('back', 'К игре'),
+        action('back', homeOrigin ? 'Главное меню' : 'К игре'),
       { back: hide }
     )
     return
@@ -1488,7 +1558,7 @@ function shop(message = '') {
       '<p class="small" role="status">' +
       (message || 'Покупка добавит один бонус') +
       '</p>' +
-      action('back', 'К игре'),
+      action('back', homeOrigin ? 'Главное меню' : 'К игре'),
     { ...handlers, back: hide }
   )
   cabinet.fill()
@@ -1507,6 +1577,13 @@ async function external(fn) {
   shop(result)
 }
 
+function toggleSound(event) {
+  save.sound = !save.sound
+  persist()
+  update()
+  soundGesture(event)
+  play()
+}
 async function boot() {
   paintIcons()
   ;[sdk] = await Promise.all([connect(pause), decoded, document.fonts.ready])
@@ -1532,13 +1609,6 @@ async function boot() {
     return blockers(save.run, cells, id, mark)
   })
   cells = layoutForRun(save.run)
-  function toggleSound(event) {
-    save.sound = !save.sound
-    persist()
-    update()
-    soundGesture(event)
-    play()
-  }
   $('sound').onclick = toggleSound
   $('music').onclick = (event) => {
     save.music = !save.sound || !save.music
@@ -1566,6 +1636,11 @@ async function boot() {
   }
   Object.keys(costs).forEach((k) => ($(k).onclick = () => use(k)))
   window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && homeOrigin && modal.open && !e.defaultPrevented) {
+      e.preventDefault()
+      if (!e.repeat && !busy && !pauses.size) modal.dispatchEvent(new Event('cancel', { cancelable: true }))
+      return
+    }
     // Не отдаём браузеру отмену окна в том же нажатии, которым его открыли.
     if (e.key === 'Escape' && e.repeat) e.preventDefault()
     if (modal.open || busy || e.repeat || pauses.size || e.defaultPrevented) return
@@ -1579,20 +1654,10 @@ async function boot() {
   $('loading').hidden = true
   pause('visibility', document.hidden)
   update(true)
-  if (finished() || full() || expired()) hide()
-  else if (
-    import.meta.env.MODE === 'vk' ||
-    import.meta.env.MODE === 'vk-paid' ||
-    import.meta.env.MODE === 'ok'
-  ) {
-    // В соцсетях сначала показываем главное меню. Не начинаем новый уровень поверх сохранённого.
-    settings()
-    if (!save.stars.length && save.run.level === 1 && !save.run.board.includes(-1) && !save.run.mixes)
-      modal.querySelector('[data-act=resume]').textContent = 'Играть'
-  }
+  home()
   sdk.ready()
   pause('loading', false)
-  if (sdk.progressUnavailable) toast('Сохранение недоступно. Ходы не записываются')
+  focusHome()
   if (sdk.notice) shop(sdk.notice)
   else if (sdk.web && location.hash === '#store') {
     history.replaceState(null, '', location.pathname)

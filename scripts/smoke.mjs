@@ -14,6 +14,7 @@ async function open(
     clock = false,
     viewport = { width: 1280, height: 720 },
     seed = null,
+    menu = false,
     client = 'ok',
     insets = null,
     context,
@@ -107,12 +108,51 @@ async function open(
   await page.waitForSelector('#game')
   assert.equal(await page.locator('canvas').getAttribute('data-mode'), flat ? 'canvas' : 'webgl')
   await page.waitForTimeout(500)
+  await page.waitForSelector('.welcome-play')
   if (mode === 'vk') {
     assert.equal(await page.textContent('[data-act=resume]'), 'Играть')
     assert.ok(await page.isVisible('[data-act=rules]'))
-    await page.click('[data-act=resume]')
   }
+  if (mode.startsWith('yandex'))
+    assert.deepEqual(
+      await page.evaluate(() =>
+        window.calls.filter((s) => ['ready', 'premature', 'start', 'stop'].includes(s))
+      ),
+      ['ready']
+    )
+  if (!menu) await page.click('.welcome-play')
   return page
+}
+async function checkMenu() {
+  const p = await open('web', { flat: true, menu: true, viewport: { width: 320, height: 568 } })
+  assert.equal(await p.textContent('.welcome-play'), 'Играть')
+  for (const section of ['levels', 'store', 'options', 'rules']) {
+    await p.tap(act(section))
+    await p.keyboard.press('Escape')
+    assert.equal(await p.evaluate(() => document.activeElement.dataset.act), section)
+  }
+  for (let i = 0; i < 4; i++) await p.keyboard.press('Escape')
+  assert.ok(await p.isVisible('dialog[open] .welcome-play'))
+  await p.evaluate(() => document.querySelector('dialog').close())
+  await p.waitForSelector('dialog[open] .welcome-play')
+  await p.tap(act('store'))
+  await p.tap(act('space'))
+  await p.tap(act('unlock-slot'))
+  assert.equal(await p.textContent('.welcome [role=status]'), 'Место №6 открыто')
+  assert.equal(await p.getByRole('img', { name: 'Монеты · 25' }).count(), 1)
+  await p.click('.welcome-play')
+  await p
+    .locator(tiles + '[aria-disabled=false]:visible')
+    .first()
+    .tap()
+  await p.click('#settings')
+  await p.click(act('home'))
+  assert.equal(await p.textContent('.welcome-play'), 'Продолжить')
+  await p.reload()
+  await p.locator('.welcome-play').press('Enter')
+  assert.equal(await p.locator('.filled').count(), 1)
+  await p.close()
+  console.log('Menu: new player, submenus, repeated Escape, native close, pause, reload and continue OK')
 }
 async function checkCompact(
   page,
@@ -236,6 +276,7 @@ async function checkHarvest() {
   await page.tap(act('unlock-slot'))
   assert.equal((await read()).coins, 25)
   await page.reload()
+  await page.click('.welcome-play')
   await page.waitForSelector('#game')
   assert.equal(await page.locator('.sealed').count(), 1)
   assert.equal(await page.getAttribute('#music', 'aria-pressed'), 'false')
@@ -268,6 +309,8 @@ async function checkHarvest() {
   assert.notEqual(await label(), '2:30')
   await timed.click('#settings')
   const paused = await label()
+  await timed.click(act('home'))
+  assert.equal(await timed.textContent('#welcome-level'), 'Уровень 11 · ' + paused)
   await timed.clock.fastForward(180000)
   assert.equal(await label(), paused)
   await timed.click(act('resume'))
@@ -275,6 +318,8 @@ async function checkHarvest() {
   await timed.waitForSelector(act('again'))
   assert.equal(await timed.textContent('#modal-title'), 'Время вышло')
   await timed.reload()
+  assert.equal(await timed.textContent('.welcome-play'), 'К итогам')
+  await timed.click('.welcome-play')
   await timed.waitForSelector(act('again'))
   await timed.click(act('levels'))
   await timed.click(act('11'))
@@ -406,6 +451,7 @@ async function checkGlade() {
   await p.tap(act('next'))
   assert.equal(await p.textContent('#level'), 'Уровень 16')
   await p.reload()
+  await p.click('.welcome-play')
   await p.tap('#map')
   await p.tap(act('glade'))
   assert.equal(await p.locator('.installed').getAttribute('data-act'), 'place-f')
@@ -483,6 +529,7 @@ async function checkGladeProfiles() {
   const p = await open('yandex-ads', { flat: true })
   await p.evaluate((s) => localStorage.setItem('kotogarden_v2:ya_guest', JSON.stringify(s)), guest)
   await p.reload()
+  await p.click('.welcome-play')
   await p.click('#map')
   await p.click(act('glade'))
   assert.equal(await p.locator('.installed').getAttribute('data-act'), 'place-b')
@@ -534,6 +581,7 @@ async function checkGladeProfiles() {
         localStorage.auth = 'true'
       }, owner)
       await q.reload()
+      await q.click('.welcome-play')
     }
     await q.click('#map')
     await q.click(act('glade'))
@@ -654,6 +702,7 @@ async function checkFitting() {
   assert.equal(await appearance(d, 'l'), '#sg-l-alt')
   assert.deepEqual(await modern(d), styled)
   await d.reload()
+  await d.click('.welcome-play')
   await d.click('#map')
   await d.click(act('glade'))
   for (const id of ['l', 'f', 'b']) assert.equal(await appearance(d, id), '#sg-' + id + '-alt')
@@ -734,6 +783,7 @@ async function checkStaleFitting() {
   await a.keyboard.press('Escape')
   assert.equal(await a.locator('.glade-scene .glade-l use').getAttribute('href'), '#sg-l')
   await a.reload()
+  await a.click('.welcome-play')
   await a.click('#map')
   await a.click(act('glade'))
   await a.click(act('fitting'))
@@ -886,6 +936,7 @@ async function checkNewTerrain(level, kind) {
 }
 
 try {
+  await checkMenu()
   await mkdir('release/screens', { recursive: true })
   const page = await open('offline')
   await page.screenshot({ path: 'release/screens/desktop.png' })
@@ -894,6 +945,7 @@ try {
   await tap(0)
   assert.equal(await page.locator('.filled').count(), 1)
   await page.reload()
+  await page.click('.welcome-play')
   await page.waitForSelector('#game')
   assert.equal(await page.locator('.filled').count(), 1)
   await page.tap('#undo')
@@ -972,6 +1024,8 @@ try {
       .click()
   }
   await lose.waitForSelector(act('again'))
+  await lose.click(act('home'))
+  await lose.click('.welcome-play')
   await lose.click(act('undo'))
   assert.equal(await lose.locator('.filled').count(), 4)
   await lose.click('#magic')
@@ -1148,6 +1202,7 @@ try {
       if (n === LEGACY_LEVELS) {
         assert.equal(await p.textContent('#level'), 'Уровень 181')
         await p.reload()
+        await p.click('.welcome-play')
         await p.waitForSelector('#game')
         assert.equal(await p.textContent('#level'), 'Уровень 181')
         await p.click('#map')

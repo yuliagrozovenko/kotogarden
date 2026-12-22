@@ -158,7 +158,7 @@ try {
     const shop = async () => {
       if (GAME === 'kotogarden') {
         await p.waitForSelector('.slot')
-        if (!web) await click('resume')
+        await click('resume')
         await p.click('#shop')
       } else {
         await p.waitForSelector(GAME === 'guild-isles' ? '#i0' : '#go:enabled')

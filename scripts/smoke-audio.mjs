@@ -110,6 +110,8 @@ async function open(mode, viewport, touch, settings) {
   await page.goto('https://audio.invalid/index.html')
   await page.waitForSelector('#game')
   assert.equal(await page.evaluate(() => window.kotoAudio.projects), 0)
+  // Синтетический переход сохраняет проверку запрета звука до первого жеста.
+  await page.locator('.welcome-play').evaluate((button) => button.click())
   return page
 }
 
@@ -158,6 +160,7 @@ async function mobile() {
   assert.equal(await p.getAttribute('#sound', 'aria-pressed'), 'false')
   assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('kotogarden_v2:browser')).sound), false)
   await p.reload()
+  await p.tap('.welcome-play')
   await p.waitForSelector('#game')
   assert.equal(await p.evaluate(() => window.kotoAudio.projects), 0)
   assert.equal(await p.getAttribute('#sound', 'aria-pressed'), 'false')

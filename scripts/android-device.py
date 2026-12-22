@@ -120,11 +120,12 @@ def locate(package, label, screenshot=None, tap=False):
     print('PASS', package, label, flush=True)
 
 
-def start(package, screenshot):
+def start(package, screenshot, label='Играть'):
     shell('am', 'start', '-W', '-n', package + '/' + BASE + '.GardenActivity')
     foreground({package}, 'start-' + screenshot)
     diagnose('startup-' + screenshot)
-    locate(package, 'Настройки', screenshot)
+    locate(package, label, 'menu-' + screenshot, tap=True)
+    locate(package, 'Перемешать', screenshot)
 
 
 def current():
@@ -203,7 +204,7 @@ def main():
     adb('wait-for-disconnect')
     guard()
     adb('install', '-r', apk)
-    start(preview, '04-restored')
+    start(preview, '04-restored', 'Продолжить')
     locate(preview, 'Отмена · 2')
     adb('install', str(OUT / 'kotogarden-demo-TEST.apk'))
     start(demo, '05-demo')
