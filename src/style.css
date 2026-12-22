@@ -468,10 +468,16 @@ h1 {
   font-weight: 900;
 }
 .harvest-pop,
-.harvest-pop i {
+.harvest-pop i,
+.fruit-dust,
+.fruit-dust i {
   position: absolute;
   pointer-events: none;
 }
+.fruit-dust i {
+  filter: drop-shadow(0 2px 1px #74340888);
+}
+.fruit-dust i,
 .harvest-pop i {
   width: 1em;
   height: 1em;

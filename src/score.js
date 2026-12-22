@@ -12,13 +12,13 @@ const palettes = {
     key: 62,
     scale: major,
     meter: 8,
-    eighth: 0.36,
+    eighth: 0.25,
     melody: 'sine',
     chords: [0, 3, 5, 4, 1, 3, 4, 0],
     harp: [
-      [2, 2, 2.1],
-      [4, 4, 2.6],
-      [6, 9, 1.7],
+      [1, 2, 1.3],
+      [3, 4, 1.25],
+      [6, 9, 1.6],
     ],
     bass: [0, 4],
     rise: 1,
@@ -28,7 +28,7 @@ const palettes = {
     key: 60,
     scale: major,
     meter: 6,
-    eighth: 0.35,
+    eighth: 0.26,
     melody: 'triangle',
     chords: [0, 5, 3, 4, 1, 3, 4, 0],
     harp: [
@@ -44,7 +44,7 @@ const palettes = {
     key: 64,
     scale: dorian,
     meter: 8,
-    eighth: 0.42,
+    eighth: 0.27,
     melody: 'triangle',
     chords: [0, 3, 1, 4, 5, 3, 4, 0],
     harp: [
@@ -60,7 +60,7 @@ const palettes = {
     key: 60,
     scale: minor,
     meter: 6,
-    eighth: 0.43,
+    eighth: 0.285,
     melody: 'sine',
     chords: [0, 2, 3, 4, 5, 1, 4, 0],
     harp: [
@@ -75,7 +75,7 @@ const palettes = {
     key: 65,
     scale: major,
     meter: 6,
-    eighth: 0.49,
+    eighth: 0.3,
     melody: 'sine',
     chords: [0, 1, 5, 3, 2, 3, 4, 0],
     harp: [
@@ -90,7 +90,7 @@ const palettes = {
     key: 62,
     scale: dorian,
     meter: 6,
-    eighth: 0.31,
+    eighth: 0.24,
     melody: 'sine',
     chords: [0, 4, 3, 0, 1, 5, 4, 0],
     harp: [
@@ -107,7 +107,7 @@ const palettes = {
     key: 60,
     scale: major,
     meter: 8,
-    eighth: 0.39,
+    eighth: 0.265,
     melody: 'triangle',
     chords: [0, 4, 1, 5, 3, 5, 4, 0],
     harp: [
@@ -123,7 +123,7 @@ const palettes = {
     key: 64,
     scale: major,
     meter: 6,
-    eighth: 0.37,
+    eighth: 0.255,
     melody: 'triangle',
     chords: [0, 2, 5, 4, 1, 3, 4, 0],
     harp: [
@@ -240,8 +240,39 @@ function chordTone(chord, aim) {
   return best
 }
 
-// Одна полная восьмитактовая пьеса: вопрос A, переосмысленный повтор A′,
-// контраст B и разрешение V–I. Таймлайн больше не вычисляется аудиотаймером.
+// Сильная доля — мягкая бочка, ответ — щелчок по ободу. Восьмые шейкера
+// чуть запаздывают. В конце фразы оставляем воздух перед повтором.
+function percussion(add, family, meter, measure, variation) {
+  const calm = family === 'snow' || family === 'lantern'
+  const last = measure === BAR_COUNT - 1
+  const turn = (measure + variation) % 4
+  const kick = (n, strength) => add(n, 45, 0.72, strength, 'sine', 'kick')
+  const rim = (n, strength) => add(n, 48, 0.46, strength, 'custom', 'rim')
+  const shake = (n, strength) => add(n, 40, 0.38, strength, 'custom', 'shaker')
+  kick(0, calm ? 0.12 : 0.165)
+  if (last) {
+    shake(1.07, 0.05)
+    return
+  }
+  if (meter === 8) {
+    rim(2, 0.11)
+    kick(turn === 2 ? 3.5 : 4, 0.136)
+    if (turn === 1) kick(5.5, 0.088)
+    rim(6, 0.119)
+    for (const beat of [1, 3, 5, 7]) shake(beat + 0.075, beat === 3 || beat === 7 ? 0.077 : 0.052)
+  } else if (calm) {
+    rim(2, 0.078)
+    rim(4, 0.065)
+    shake(turn % 2 ? 3.08 : 5.08, 0.066)
+  } else {
+    rim(3, 0.118)
+    if (turn !== 0) kick(turn === 3 ? 4.5 : 2, 0.101)
+    for (const beat of [1, 4, 5]) shake(beat + 0.05, beat === 5 ? 0.077 : 0.053)
+  }
+  if (measure === 3 || measure === 6) rim(meter - 0.5, 0.068)
+}
+
+// Восемь тактов — вопрос A, повтор A′, контраст B и разрешение V–I.
 export function composeGardenScore(level) {
   const id = Number.isSafeInteger(level) && level > 0 ? level : 1
   const family = id > LEVELS ? 'daily' : familyByChapter[chapter(id)]
@@ -289,12 +320,12 @@ export function composeGardenScore(level) {
     for (const eighth of home ? [0] : bass) {
       let note = tone(chord + (eighth ? 4 : 0)) - 12
       if (note > 55) note -= 12
-      add(eighth, note, eighth ? 2 : 3.65, eighth ? 0.054 : 0.085, 'triangle', 'bass')
+      add(eighth, note, eighth ? 1.55 : 2.25, eighth ? 0.088 : 0.113, 'triangle', 'bass')
     }
     for (const [eighth, degree, length] of harp) {
       if (home && eighth >= meter - 3) continue
       const note = tone(chord + degree)
-      add(eighth + 0.08, note > key + 15 ? note - 12 : note, length, 0.043, 'sine', 'harp')
+      add(eighth + 0.08, note > key + 15 ? note - 12 : note, length, 0.054, 'sine', 'harp')
     }
     if (measure === 3 || measure === 5 || home)
       add(home ? meter / 2 + 0.1 : meter - 1.15, tone(chord + 4) + 12, 1.05, 0.023, 'sine', 'air')
@@ -319,9 +350,10 @@ export function composeGardenScore(level) {
             ? chordTone(chord, target)
             : target
       const volume = touch * (i === 0 ? 1 : last ? 0.86 : 0.9)
-      add(eighth, tone(degree), Math.min(home ? 1.5 : 2.55, (next - eighth) * 0.93), volume, melody, 'lead')
+      add(eighth, tone(degree), Math.min(home ? 1.05 : 2.15, (next - eighth) * 0.88), volume, melody, 'lead')
       previous = degree
     })
+    percussion(add, family, meter, measure, colors & 3)
   }
   events.sort((a, b) => a[0] - b[0])
   return { family, step, bar, duration, key, meter, chords, events, starts }

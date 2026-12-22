@@ -1,5 +1,6 @@
 import { fruitIcon } from './board.js'
 import { icon } from './icons.js'
+import { particle } from './fruit-motion.js'
 
 const tones = [
   '#ed415a',
@@ -32,6 +33,7 @@ export function celebrateTriple(layer, tray, fruit, end, delay) {
   const size = middle.width
   const group = document.createElement('div')
   group.className = 'harvest-pop'
+  group.dataset.fruit = fruit
   group.style.cssText =
     'font-size:' +
     size +
@@ -86,20 +88,34 @@ export function celebrateTriple(layer, tray, fruit, end, delay) {
   )
   for (let i = 0; i < 10; i++) {
     const angle = ((i + fruit / 12) * Math.PI) / 5
-    const x = Math.cos(angle) * (i % 2 ? 1.45 : 1.9),
-      y = Math.sin(angle) * 1.08 - 1.22
+    const spiral = [1, 2, 5, 9].includes(fruit)
+    const fountain = [4, 7, 8, 11].includes(fruit)
+    const radius = i % 2 ? 1.45 : 1.92
+    const x = fountain ? (i - 4.5) * 0.44 : Math.cos(angle) * radius
+    const y = fountain ? -2.9 + Math.abs(x) * 0.67 : Math.sin(angle) * 1.1 - 1.25
+    const mx = spiral ? Math.cos(angle - 0.87) * radius * 0.85 : x * 0.79
+    const my = spiral ? Math.sin(angle - 0.87) * 1.12 - 1.25 : y
+    const spin = spiral ? 128 : ((i % 3) - 1) * 30
     part(
       'triple-petal',
-      icon(i % 2 ? 'star' : 'flower'),
+      i % 2 ? icon('star') : particle(fruit),
       [
         { transform: 'translate(0,-1em) scale(.12)', opacity: 0 },
-        { offset: 0.36, opacity: 1 },
-        { transform: `translate(${x}em,${y}em) rotate(${i * 51}deg) scale(.32)`, opacity: 0 },
+        {
+          offset: 0.5,
+          transform: `translate(${mx}em,${my}em) rotate(${spin * 0.26}deg) scale(${i % 2 ? 0.38 : 0.56})`,
+          opacity: 1,
+        },
+        {
+          transform: `translate(${x}em,${y + (fountain ? 0.8 : -0.25)}em) rotate(${spin}deg) scale(.28)`,
+          opacity: 0,
+        },
       ],
       420,
       burst
     )
   }
+  const faceDuration = 475
   const face = part(
     'triple-cat',
     kitten,
@@ -109,8 +125,9 @@ export function celebrateTriple(layer, tray, fruit, end, delay) {
       { offset: 0.74, transform: 'translateY(-1.18em) scale(1.21) rotate(7deg)', opacity: 1 },
       { transform: 'translateY(-1.6em) scale(.63)', opacity: 0 },
     ],
-    475,
+    faceDuration,
     burst
   )
   face.onfinish = recycle
+  return faceDuration + burst
 }

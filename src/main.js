@@ -42,6 +42,7 @@ import {
   timeLimit,
   formatTime,
 } from './game.js'
+import { scatter, trajectory } from './fruit-motion.js'
 import { celebrateTriple } from './triple.js'
 import { welcome } from './welcome.js'
 import { icon, paintIcons } from './icons.js'
@@ -204,22 +205,6 @@ function sparkle(x, y, n = 9) {
   }
 }
 
-// Для каждого плода своя дуга, наклон и длительность. Выбор зависит от
-// плитки, а не от случайности; эффект не меняет ни ход, ни время блокировки.
-const flight = [
-  [15, -12, 194],
-  [11, 8, 205],
-  [18, 19, 201],
-  [22, -21, 182],
-  [21, 26, 192],
-  [14, -9, 215],
-  [25, 16, 185],
-  [8, -8, 241],
-  [9, 12, 236],
-  [17, -16, 219],
-  [19, 8, 204],
-  [16, 24, 226],
-]
 function fly(rect, move) {
   const box = $('tray').children[move.slot].getBoundingClientRect()
   if (reduced()) return
@@ -229,21 +214,12 @@ function fly(rect, move) {
   el.style.cssText =
     'width:' + rect.width + 'px;height:' + rect.height + 'px;left:' + rect.left + 'px;top:' + rect.top + 'px;'
   $('effects').append(el)
-  const dx = box.x - rect.x + (box.width - rect.width) / 2
-  const dy = box.y - rect.y + (box.height - rect.height) / 2
-  const [arc, tilt, duration] = flight[move.fruit]
-  const anim = el.animate(
-    [
-      { transform: 'scale(1)' },
-      {
-        transform: `translate(${dx * 0.4}px, ${dy * 0.28 - arc}px) scale(1.13) rotate(${tilt}deg)`,
-      },
-      { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + box.width / rect.width + ')' },
-    ],
-    { duration, easing: 'ease-in-out' }
-  )
-  anim.onfinish = () => el.remove()
-  if (move.matched) celebrateTriple($('effects'), $('tray'), move.fruit, move.slot, duration)
+  const { duration, frames } = trajectory(move.fruit, rect, box)
+  scatter($('effects'), rect, move.fruit)
+  const anim = el.animate(frames, { duration, easing: 'ease-in-out' })
+  anim.onfinish = anim.oncancel = () => el.remove()
+  if (move.matched) return celebrateTriple($('effects'), $('tray'), move.fruit, move.slot, duration)
+  return duration
 }
 
 function gatherFlower(rect) {
@@ -421,7 +397,7 @@ function update(animate = false) {
   draw(r, cells, animate)
   sync()
 }
-function commit(animate = false) {
+function commit(animate = false, effectTime = 0) {
   const limit = timeLimit(save.run)
   if (limit && save.run.timeLeft === undefined) save.run.timeLeft = limit
   if (finished() || full()) ticking = null
@@ -444,7 +420,7 @@ function commit(animate = false) {
           failure()
         }
       },
-      reduced() ? 0 : result ? 810 : 390
+      reduced() ? 0 : Math.max(effectTime, result ? 810 : 390)
     )
   }
 }
@@ -468,11 +444,13 @@ function select(id, rect) {
   const order = !wasDelivered && save.run.delivered && !save.stars[save.run.level - 1]
   const flower = !hadBouquet && save.run.bouquet
   const key = cells[id].key && !save.run.mixes
-  play(order ? 'order' : flower ? 'flower' : key ? 'key' : move.matched ? 'match' : 'tile')
+  const cue = order ? 'order' : flower ? 'flower' : key ? 'key' : move.matched ? 'match' : 'tile'
+  const stage = move.matched ? 3 : save.run.tray[move.slot - 1] === move.fruit ? 2 : 1
+  play(cue, move.fruit, stage)
   if (order) toast('Заказ собран · +15 за победу')
   else if (key) toast('Замки открыты')
-  fly(rect, move)
-  commit()
+  const effectTime = fly(rect, move)
+  commit(false, effectTime)
   if (cells[id].bud && !save.run.mixes) gatherFlower(rect)
 }
 function use(k) {
@@ -492,7 +470,7 @@ function use(k) {
   if (!assist(save.run, cells, k, capacity())) return
   draw.suggest([])
   save.boosters[k]--
-  play(k)
+  play(k, target)
   if (k === 'magic' && !reduced())
     celebrateTriple($('effects'), $('tray'), target, Math.min(capacity() - 1, Math.max(0, position) + 2), 0)
   modal.close()
