@@ -806,7 +806,10 @@ async function checkBouquetTrail() {
   const play = (ids) =>
     p.evaluate((ids) => {
       const buttons = document.querySelectorAll('.targets button')
-      for (const id of ids) buttons[id].click()
+      for (const id of ids) {
+        if (buttons[id].hasAttribute('data-burr')) buttons[id].click()
+        buttons[id].click()
+      }
       return !!document.querySelector('.harvest')?.getAnimations().length
     }, ids)
   await play(deal(seed.run, layout(16)).slice(0, 1))
@@ -861,7 +864,10 @@ async function checkNewTerrain(level, kind) {
   const play = (ids) =>
     p.evaluate((ids) => {
       const tiles = document.querySelectorAll('.targets button')
-      for (const id of ids) tiles[id].click()
+      for (const id of ids) {
+        if (tiles[id].hasAttribute('data-burr')) tiles[id].click()
+        tiles[id].click()
+      }
     }, ids)
   let pair
   for (const id of route) {
@@ -1194,7 +1200,10 @@ try {
       if (n === LEGACY_LEVELS) assert.equal(await p.locator('[data-mark=lock]:visible').count(), 0)
       await p.evaluate((ids) => {
         const buttons = document.querySelectorAll('.targets button')
-        for (const id of ids) buttons[id].click()
+        for (const id of ids) {
+          if (buttons[id].hasAttribute('data-burr')) buttons[id].click()
+          buttons[id].click()
+        }
       }, ids.slice(1))
       assert.equal(await p.locator(tiles + ':visible').count(), 0)
       await p.waitForSelector(act('next'), { timeout: 20000 })

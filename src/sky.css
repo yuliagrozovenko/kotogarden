@@ -1,0 +1,177 @@
+#sky-drop {
+  position: absolute;
+  z-index: 4;
+  width: clamp(44px, min(11.8cqh, 10cqw), 98px);
+  aspect-ratio: 1;
+  right: max(1.5cqw, calc(25cqw - 18cqh - 4cqh));
+  top: 46%;
+  font-size: clamp(11px, 2.2cqh, 17px);
+}
+@container (max-aspect-ratio:9/10) {
+  #sky-drop {
+    width: clamp(38px, 13cqw, 89px);
+    right: 82%;
+    top: 9.8%;
+    --fall: -25dvh;
+    font-size: clamp(11px, 3.4cqw, 17px);
+  }
+}
+@container (max-aspect-ratio: 12/25) {
+  #sky-drop {
+    width: min(17cqw, 96px);
+    right: 39%;
+    top: 26%;
+    --fall: -36dvh;
+  }
+}
+@container (min-aspect-ratio:29/50) and (max-aspect-ratio:9/10) {
+  #sky-drop {
+    width: clamp(38px, 13cqw, 72px);
+    right: 7%;
+    top: 12.5%;
+    font-size: clamp(10px, 3cqw, 15px);
+  }
+}
+#sky-drop:focus-visible {
+  border-radius: 50%;
+}
+.sky-orb {
+  display: block;
+  width: 100%;
+  height: 100%;
+  position: relative;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 36% 17%, #fff 3%, #fff9 9%, transparent 27%),
+    radial-gradient(circle at 60% 50%, #fff9, #fff7 55%, var(--tint) 80%);
+  border: 2px solid #fffbd3;
+  box-shadow:
+    0 0 0 0.14em var(--tint),
+    inset 0 -0.4em 0.65em var(--tint),
+    0 0 1.15em var(--tint),
+    0 0.33em 0.3em #4b260c70;
+  animation: sky-fall 1.35s both;
+}
+.sky-orb svg {
+  width: 84%;
+  height: 84%;
+  position: absolute;
+  left: 8%;
+  top: 5%;
+  filter: drop-shadow(0 2px 0 #974e366e);
+  animation: sky-sway 1.85s 1.35s ease-in-out 2;
+}
+.sky-orb b {
+  position: absolute;
+  bottom: -0.62em;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 1em;
+  padding: 0.16em 0.62em;
+  color: #fffde0;
+  background: #7b3915;
+  border: 0.13em solid #ffdd71;
+  white-space: nowrap;
+  box-shadow: 0 0.16em #5b260e;
+}
+.sky-orb:before,
+.sky-orb:after {
+  content: '';
+  position: absolute;
+  top: 7%;
+  right: -9%;
+  width: 23%;
+  height: 28%;
+  background: #fffbe1;
+  clip-path: polygon(50% 0, 64% 37%, 100% 50%, 64% 63%, 50% 100%, 36% 63%, 0 50%, 36% 37%);
+}
+.sky-orb:after {
+  top: 53%;
+  left: -10%;
+  width: 18%;
+  height: 21%;
+}
+.sky-burr {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: #40104e8c;
+  border-radius: 16%;
+  box-shadow: inset 0 0 0 2px #6b3179;
+}
+.sky-burr svg {
+  filter: drop-shadow(0 2px 0 #3c115376);
+  animation: sky-fall 0.95s both;
+}
+.sky-burst {
+  position: absolute;
+  pointer-events: none;
+}
+.sky-burst span,
+.sky-burst i {
+  position: absolute;
+}
+.sky-burst span {
+  inset: -0.52em;
+  width: 1.04em;
+  height: 1.04em;
+  border: 0.07em solid #fffcd1;
+  box-shadow:
+    0 0 0.15em var(--tint),
+    inset 0 0 0.17em var(--tint);
+  border-radius: 50%;
+}
+.sky-burst i {
+  width: 0.4em;
+  height: 0.4em;
+  left: -0.2em;
+  top: -0.2em;
+  filter: drop-shadow(0 1px 1px #88480054);
+}
+.sky-burst i:empty {
+  background: currentColor;
+  border-radius: 100% 10% 85% 20%;
+  width: 0.21em;
+  height: 0.33em;
+  border: 1px solid #fffab9;
+}
+@keyframes sky-fall {
+  0% {
+    transform: translate(32%, var(--fall, -76dvh)) rotate(23deg) scale(0.72);
+    opacity: 0;
+  }
+  19% {
+    opacity: 1;
+  }
+  47% {
+    transform: translate(-25%, -98%) rotate(-17deg) scale(0.95);
+  }
+  72% {
+    transform: translate(1%, 7%) rotate(9deg) scale(1.08, 0.88);
+  }
+  85% {
+    transform: translate(-1%, -14%) rotate(-6deg) scale(0.96, 1.06);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes sky-sway {
+  0%,
+  100% {
+    transform: none;
+  }
+  50% {
+    transform: translateY(-6%) rotate(-10deg);
+  }
+}
+#game[data-sky-paused] :is(.sky-burr svg, .sky-orb, .sky-orb svg) {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sky-burr svg,
+  .sky-orb,
+  .sky-orb svg {
+    animation: none;
+  }
+}

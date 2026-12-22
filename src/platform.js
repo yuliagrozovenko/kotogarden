@@ -314,6 +314,7 @@ export async function connect(pause) {
 function runSignature(run) {
   if (!run) return null
   const p = run.previous
+  const sky = run.sky
   return JSON.stringify([
     run.level,
     run.board,
@@ -325,6 +326,7 @@ function runSignature(run) {
     run.mixes,
     run.timeLeft,
     run.legacyTray,
+    sky ? [sky.peak, sky.drop, sky.star, sky.burr, sky.turns] : null,
     p ? [p.id, p.fruit, p.tray, p.delivered, p.bouquet] : null,
   ])
 }

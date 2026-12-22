@@ -1,13 +1,35 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { LEVELS, chapter, gardens, today } from '../src/game.js'
+import { LEVELS, today } from '../src/game.js'
+import { songs, songFor } from '../src/songs.js'
 import { composeGardenScore } from '../src/score.js'
 
 const lead = ({ events }) => events.filter((event) => event[5] === 'lead')
 const pitches = (part) => part.map((event) => event[1] - part[0][1]).join(',')
 const offsets = (part, step) => part.map((event) => Math.round(event[0] / step)).join(',')
 const digest = (score) => createHash('sha256').update(JSON.stringify(score.events)).digest('hex')
+
+test('50 десятков с собственными узнаваемыми запевами и сменой солиста', () => {
+  assert.equal(songs.length, 50)
+  const hooks = new Set()
+  for (const [index, song] of songs.entries()) {
+    const first = index * 10 + 1
+    const base = composeGardenScore(first)
+    const opening = (s) => lead(s).filter((e) => e[0] < s.bar)
+    for (const bar of song.slice(5)) assert.equal(bar.length, base.meter)
+    hooks.add(pitches(opening(base)) + ' / ' + offsets(opening(base), base.step))
+    if (index) assert.notEqual(song[4], songs[index - 1][4])
+    for (let n = first; n < first + 10; n++) {
+      assert.equal(songFor(n), song)
+      const s = composeGardenScore(n)
+      assert.deepEqual(opening(s), opening(base))
+      assert.ok(lead(s).every((e) => e[7] === song[4]))
+    }
+  }
+  assert.equal(hooks.size, 50)
+  assert.equal(songFor(501), undefined)
+})
 
 test('500 пьес уникальны по слышимым нотам, транспозиционно-независимой мелодии и ритму', () => {
   const full = new Set()
@@ -29,13 +51,14 @@ test('500 пьес уникальны по слышимым нотам, тран
     full.add(digest(score))
     melody.add(pitches(notes))
     rhythm.add(offsets(notes, score.step))
-    assert.equal(styles.get(chapter(id)) ?? score.family, score.family)
-    styles.set(chapter(id), score.family)
+    const group = Math.floor((id - 1) / 10)
+    assert.equal(styles.get(group) ?? score.family, score.family)
+    styles.set(group, score.family)
   }
   assert.equal(full.size, LEVELS)
   assert.equal(melody.size, LEVELS)
   assert.equal(rhythm.size, LEVELS)
-  assert.equal(styles.size, gardens.length)
+  assert.equal(styles.size, 50)
   assert.equal(new Set(styles.values()).size, 7)
   const meters = [1, 16, 106].map((id) => {
     const score = composeGardenScore(id)
@@ -80,7 +103,9 @@ test('гармоническое разрешение, слышимый диап
         assert.ok(Number.isInteger(midi) && midi >= 38 && midi <= 94)
         const noise = part === 'shaker' || part === 'rim'
         assert.ok(
-          volume > 0 && volume < 0.2 && (noise ? wave === 'custom' : ['sine', 'triangle'].includes(wave))
+          volume > 0 &&
+            volume < 0.2 &&
+            (noise || part === 'lead' ? wave === 'custom' : ['sine', 'triangle'].includes(wave))
         )
         if (!noise && part !== 'lead' && part !== 'kick')
           assert.ok(allowed.includes(wrap(midi - score.key)), 'аккорд ' + id + ':' + b)

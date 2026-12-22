@@ -1,4 +1,5 @@
-import { chapter, LEVELS, stickers } from './game.js'
+import { stickers } from './game.js'
+import { songFor } from './songs.js'
 
 const major = [0, 2, 4, 5, 7, 9, 11]
 const dorian = [0, 2, 3, 5, 7, 9, 10]
@@ -275,13 +276,16 @@ function percussion(add, family, meter, measure, variation) {
 // Восемь тактов — вопрос A, повтор A′, контраст B и разрешение V–I.
 export function composeGardenScore(level) {
   const id = Number.isSafeInteger(level) && level > 0 ? level : 1
-  const family = id > LEVELS ? 'daily' : familyByChapter[chapter(id)]
-  const { key, scale, meter, eighth: step, chords, harp, bass, melody, rise, touch } = palettes[family]
+  const song = songFor(id)
+  const family = song?.[1] ?? 'daily'
+  const palette = palettes[family]
+  const { scale, meter, chords, harp, bass, melody, rise, touch } = palette
+  const key = song?.[2] ?? palette.key
+  const step = song ? 30 / song[3] : palette.eighth
   const bar = meter * step
   const duration = BAR_COUNT * bar
   const lane = rhythms[meter]
-  // Нечётный множитель сохраняет различие четырёх ритмических слов для всех
-  // 500 ID. Это слышимые начала тактов A и B, а не метка в файле или скрытая нота.
+  // Из номера карты получаем четыре ритмических рисунка для ответа на запев.
   const phrase = Math.imul(id, 1585) & 4095
   const rhythmA = phrase & 7
   const answerA = (phrase >>> 3) & 7
@@ -330,7 +334,18 @@ export function composeGardenScore(level) {
     if (measure === 3 || measure === 5 || home)
       add(home ? meter / 2 + 0.1 : meter - 1.15, tone(chord + 4) + 12, 1.05, 0.023, 'sine', 'air')
 
-    const pulse = home ? [0, meter / 2] : leadIn ? [0, 2, meter - 2] : lane[mainRhythms[measure]]
+    // Общий запев десятка. На чётных уровнях ответ украшается затактом.
+    // Следующие четыре такта — собственная вариация уровня.
+    const hook = song && measure < 2 ? song[5 + measure] : null
+    const pulse = hook
+      ? [...hook].flatMap((v, i) => (v === '.' ? [] : [i]))
+      : home
+        ? [0, meter / 2]
+        : leadIn
+          ? [0, 2, meter - 2]
+          : lane[mainRhythms[measure]]
+    const grace = hook && measure === 1 && id % 2 === 0
+    if (grace) pulse.splice(-1, 0, pulse.at(-1) - 0.5)
     const shape = motifs[mainShapes[measure] ?? motifA]
     const aim = center + (measure >= 4 ? rise : 0)
     const start = chordTone(chord, previous === undefined ? aim : Math.round((aim + previous) / 2))
@@ -340,17 +355,28 @@ export function composeGardenScore(level) {
       const target = Math.max(-2, Math.min(10, start + shape[i]))
       // Последняя ступень доминанты переходит в тонику, а в конце
       // остаётся тишина перед петлёй. Остальные фразы опираются на ноты аккорда.
-      const degree = home
-        ? 7
-        : leadIn
-          ? last
-            ? 6
-            : 4 + (i % 2) * 2
-          : last
-            ? chordTone(chord, target)
-            : target
+      const degree = hook
+        ? Number(hook[Math.ceil(eighth)]) + (eighth % 1 ? 1 : 0)
+        : home
+          ? 7
+          : leadIn
+            ? last
+              ? 6
+              : 4 + (i % 2) * 2
+            : last
+              ? chordTone(chord, target)
+              : target
       const volume = touch * (i === 0 ? 1 : last ? 0.86 : 0.9)
-      add(eighth, tone(degree), Math.min(home ? 1.05 : 2.15, (next - eighth) * 0.88), volume, melody, 'lead')
+      const gate = ['mallet', 'box'].includes(song?.[4]) ? 0.76 : 0.88
+      add(
+        eighth,
+        tone(degree),
+        Math.min(home ? 1.05 : 2.15, (next - eighth) * gate),
+        volume,
+        song ? 'custom' : melody,
+        'lead'
+      )
+      if (song) events.at(-1).push(0, song[4])
       previous = degree
     })
     percussion(add, family, meter, measure, colors & 3)

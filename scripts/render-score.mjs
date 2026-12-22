@@ -17,7 +17,7 @@ try {
   const origin = 'https://koto-score.invalid'
   const modules = new Map(
     await Promise.all(
-      ['audio.js', 'score.js', 'game.js', 'campaign.js'].map(async (name) => [
+      ['audio.js', 'score.js', 'songs.js', 'game.js', 'campaign.js'].map(async (name) => [
         name,
         await readFile('src/' + name),
       ])
