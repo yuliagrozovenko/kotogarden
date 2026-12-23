@@ -34,9 +34,18 @@ try {
     stars: Array(level - 1).fill(3),
     run,
   })
-  await page.goto(game)
-  await page.waitForSelector('#game:not([hidden])')
-  await page.evaluate(() => document.fonts.ready)
+  async function enterBoard(target) {
+    await target.goto(game)
+    await target.waitForSelector('#game:not([hidden])')
+    const play = target.locator('dialog[open] .welcome-play')
+    // Текущий выпуск начинается в меню; старый снимок «до» мог сразу открывать поле.
+    if (!baseline || (await play.isVisible())) {
+      await play.click()
+      await play.waitFor({ state: 'hidden' })
+    }
+    await target.evaluate(() => document.fonts.ready)
+  }
+  await enterBoard(page)
   const snap = async (n) => {
     if (capture || baseline) await page.screenshot({ path: join(out, n + '.jpg'), quality: 90 })
   }
@@ -49,9 +58,7 @@ try {
       reducedMotion: 'no-preference',
     })
     film.on('pageerror', (e) => errors.push(e.message))
-    await film.goto(game)
-    await film.waitForSelector('#game:not([hidden])')
-    await film.evaluate(() => document.fonts.ready)
+    await enterBoard(film)
     const movieRun =
       (await film.evaluate(() => JSON.parse(localStorage.getItem('kotogarden_v2:browser') || 'null')?.run)) ??
       start(1)
@@ -131,7 +138,12 @@ try {
   if (!baseline) {
     assert.equal(await page.locator('.sample-tray .fruit').count(), 3)
     const summaries = page.locator('.field-notes details > summary')
-    assert.equal(await summaries.count(), 3)
+    assert.deepEqual(await summaries.allTextContents(), [
+      'Подарки с неба и репейник',
+      'Замки, лёд и грядки',
+      'Цветки и заказы кота',
+      'Звёзды и награды',
+    ])
     for (const s of await summaries.all()) {
       await s.tap()
       assert.ok(await s.evaluate((el) => el.parentElement.open))
