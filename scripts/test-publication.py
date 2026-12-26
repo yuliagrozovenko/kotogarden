@@ -1,7 +1,7 @@
 """Регрессии упаковки, включая отрицательные сценарии. Никаких внешних запросов."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 from unittest import TestCase, main
 import publication as pub
 
@@ -32,7 +32,11 @@ class Publication(TestCase):
             with self.subTest(extra=extra):
                 with ZipFile(path, 'w') as z:
                     z.writestr('index.html', 'ok')
-                    z.writestr(extra, 'bad')
+                    # ZipInfo normalizes backslashes on Windows. Preserve the
+                    # original member name so this tests the same bytes everywhere.
+                    entry = ZipInfo('test.js')
+                    entry.filename = extra
+                    z.writestr(entry, 'bad')
                 with self.assertRaises(ValueError):
                     pub.client(path)
         with ZipFile(path, 'w') as z:

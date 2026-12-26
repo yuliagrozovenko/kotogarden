@@ -17,8 +17,8 @@ PROMO = ROOT / 'promo'
 REL = ROOT / 'release'
 SLOTS = list(csv.DictReader((DOC / 'inventory.tsv').read_text('utf8').splitlines(), delimiter='\t'))
 INPUT = {
-    'gameplay.mp4': '65b9c9f2d6ba7a549ea6121d36ff0b612c8af41db31c47b95f7093c9ba69d6a7',
-    'gameplay-vertical.mp4': 'cb4393d44fd2f779447a9238cf8e18e0b3470b048fca584c256396d3f3cf828c',
+    'gameplay.mp4': 'cc1e7b4342c6ebf124ccb9c14b921491bcae01041432b990725032cfdcf84e56',
+    'gameplay-vertical.mp4': 'bb02e6bc5f456a277d320e818a1b831feab8748f27050303794633b9f6d3f8b9',
 }
 VIDEOS = {
     'gameplay.mp4': 'yandex/ru/gameplay-16x9.mp4',
@@ -135,6 +135,8 @@ def slots(root, signed=False):
 
 def client(path):
     with ZipFile(path) as z:
+        require(all(entry.orig_filename == entry.filename for entry in z.infolist()),
+                'Имя файла в ZIP зависит от платформы')
         names = z.namelist()
         require(len(names) == len({n.casefold() for n in names}) and names.count('index.html') == 1, f'{path}: index/дубли')
         require(sum(x.file_size for x in z.infolist()) <= 100_000_000, 'Размер до сжатия')
@@ -176,7 +178,7 @@ def descriptions():
     about = part('Об игре', 100, 1000)
     rules = part('Как играть', 100, 1000)
     note = part('Комментарий для модератора', 1, 2048)
-    tags = 'плитки, фрукты, коты, на внимание, без таймера'
+    tags = 'плитки, фрукты, коты, на внимание, тройки'
     slogan = 'Три плода, одна мелодия'
     require(len(title) <= 29 and short[0].isupper() and len(slogan) <= 32, 'Название, регистр, слоган')
     require(len(tags) <= 100 and len(tags.split(',')) <= 20 and tags.islower() and not tags.endswith('.'), 'Теги')
@@ -194,7 +196,7 @@ def descriptions():
                 'vk/icons и vk/images, общие с ОК')
     return {
         'copy/ru/facts.md': f'# {title} · ru · для одного игрока\n\n{seo}\n\n{about}\n\n{rules}\n\n'
-            'Первые 30 секунд: в социальных клиентах нажмите «Играть», в остальных сразу выберите светлую плитку. '
+            'Первые 30 секунд: нажмите «Играть» и выберите светлую плитку. С 11-го уровня следите за отсчётом. '
             'Откройте нижний ряд или соберите заказ кота раньше ради монет. Полный лоток без тройки — поражение. '
             'Шестерёнка ставит игру на паузу. Ход гостя остаётся на устройстве. Для облака, входа и рекламы нужна сеть. '
             'На Android всё автономно; удаление приложения может стереть прогресс. За успешное добровольное видео +40, '

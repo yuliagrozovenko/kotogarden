@@ -14,10 +14,13 @@ const errors = []
 const local = pathToFileURL(resolve('release/Kotogarden.html')).href
 const desktop = { width: 1280, height: 720 }
 const mobile = { width: 360, height: 640 }
+const vk = { width: 1200, height: 600 }
+await mkdir(resolve(out, 'vk'), { recursive: true })
+await mkdir(resolve(out, 'publishing'), { recursive: true })
 
 async function capture(name, level, turns, phone = false, album = false) {
   const page = await browser.newPage({
-    viewport: phone ? mobile : desktop,
+    viewport: phone ? mobile : name.startsWith('vk/') ? vk : desktop,
     hasTouch: phone,
     deviceScaleFactor: phone ? 2 : 1,
   })
@@ -30,7 +33,8 @@ async function capture(name, level, turns, phone = false, album = false) {
     seed
   )
   await page.goto(local)
-  await page.waitForSelector('#game')
+  await page.locator('dialog[open] .welcome-play').click()
+  await page.waitForSelector('#game:not([hidden]):not([inert])')
   await page.evaluate(() => document.fonts.ready)
   assert.equal(await page.textContent('#level'), 'Уровень ' + level)
   await page.waitForTimeout(1250)
@@ -72,6 +76,9 @@ try {
   for (const n of [46, 95, 180, 500]) await capture('level-' + n, n, 5)
   await capture('mobile', 16, 2, true)
   await capture('mobile-241', 241, 5, true)
+  await capture('mobile-500', 500, 5, true)
+  await capture('publishing/level4-current', 4, 5)
+  for (const n of [1, 46, 95, 180, 500]) await capture('vk/level-' + n, n, n === 1 ? 2 : 5)
   await capture('records', 1, 0, false, true)
   assert.deepEqual(errors, [])
 } finally {

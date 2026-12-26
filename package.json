@@ -1,6 +1,6 @@
 {
   "name": "kotogarden",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "Котосад — головоломка на Three.js",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 3000",
@@ -17,6 +17,7 @@
     "test:platform": "node --test test/orders.test.js test/platform.test.js test/commerce.test.js test/publication.test.js",
     "check:release": "node scripts/check-release.mjs",
     "build:site": "vite build --mode site --outDir dist/site",
+    "smoke:recovery": "node scripts/smoke-recovery.mjs",
     "smoke:shop": "node scripts/smoke-shop.mjs",
     "smoke:audio": "node scripts/smoke-audio.mjs",
     "smoke:layout": "node scripts/smoke-layout.mjs",
