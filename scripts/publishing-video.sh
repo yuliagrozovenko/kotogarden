@@ -5,8 +5,8 @@ from=${1:?Папка с двумя исходными MP4 из комплект�
 out=${2:?Новая папка экспорта}
 mkdir -p "$out"
 (cd "$from" && sha256sum -c - <<'HASH'
-65b9c9f2d6ba7a549ea6121d36ff0b612c8af41db31c47b95f7093c9ba69d6a7  gameplay.mp4
-cb4393d44fd2f779447a9238cf8e18e0b3470b048fca584c256396d3f3cf828c  gameplay-vertical.mp4
+cc1e7b4342c6ebf124ccb9c14b921491bcae01041432b990725032cfdcf84e56  gameplay.mp4
+bb02e6bc5f456a277d320e818a1b831feab8748f27050303794633b9f6d3f8b9  gameplay-vertical.mp4
 HASH
 )
 cp -n "$from"/gameplay{,-vertical}.mp4 "$out/"

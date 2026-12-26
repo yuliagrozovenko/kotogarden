@@ -38,7 +38,7 @@ export function fruitIcon(id) {
 function paintFace(f) {
   const c = document.createElement('canvas')
   c.width = c.height = tileSize
-  const p = c.getContext('2d')
+  const p = c.getContext('2d', { willReadFrequently: true })
   const grad = p.createLinearGradient(0, 0, 45, 256)
   grad.addColorStop(0, '#fffef1')
   grad.addColorStop(0.6, '#fff4d6')
@@ -74,7 +74,7 @@ function paintFace(f) {
 function paintLeaves() {
   const c = document.createElement('canvas')
   c.width = c.height = tileSize
-  const p = c.getContext('2d')
+  const p = c.getContext('2d', { willReadFrequently: true })
   p.fillStyle = '#cee895'
   p.fillRect(0, 0, tileSize, tileSize)
   const gradient = p.createLinearGradient(46, 45, 190, 205)
@@ -99,7 +99,7 @@ function paintLeaves() {
 function paintShadow() {
   const c = document.createElement('canvas')
   c.width = c.height = 256
-  const p = c.getContext('2d')
+  const p = c.getContext('2d', { willReadFrequently: true })
   p.shadowColor = '#26110b'
   p.shadowBlur = 16
   p.fillStyle = '#321802'
@@ -156,7 +156,7 @@ const projection = (c) => [c.x, -c.y + (c.z - 1) * 0.055]
 const W = 7.4,
   H = 5.6
 
-function webGL(canvas, faces, context) {
+function webGL(canvas, faces, context, restore) {
   const renderer = new THREE.WebGLRenderer({ canvas, context, antialias: true, alpha: true })
   const scene = new THREE.Scene()
   const camera = new THREE.OrthographicCamera(-W / 2, W / 2, H / 2, -H / 2, 0.01, 40)
@@ -176,7 +176,7 @@ function webGL(canvas, faces, context) {
     return maps.map((map) => [new THREE.MeshBasicMaterial({ map, color }), side])
   })
   const pool = []
-  canvas.addEventListener('webglcontextrestored', () => renderer.render(scene, camera))
+  canvas.addEventListener('webglcontextrestored', () => restore(maps, shade.map, paintShadow))
   return (items) => {
     const width = Math.round(canvas.clientWidth * Math.min(devicePixelRatio, 2.5))
     const height = Math.round((width * H) / W)
@@ -247,13 +247,62 @@ function tileAttribute(button, name, value) {
   else button.setAttribute(name, value)
 }
 
+// A driver reset may invalidate offscreen canvases as well as WebGL.
+// Keep the tile buttons and the current run alive, and repaint from the atlas.
+function createBoardPainter(canvas, makeFaces, webGL, flat, refresh) {
+  const gl = canvas.getContext('webgl2', { alpha: true, antialias: true })
+  let fallback = null
+  let draw
+
+  function useCanvas() {
+    if (fallback) return
+    // A canvas with a WebGL context cannot also acquire a 2D context.
+    const surface = gl ? canvas.cloneNode(false) : canvas
+    surface.dataset.mode = 'canvas'
+    draw = flat(surface, makeFaces())
+    fallback = surface
+    if (gl) canvas.replaceWith(surface)
+    surface.addEventListener('contextrestored', () => {
+      if (fallback !== surface) return
+      draw = flat(surface, makeFaces())
+      refresh()
+    })
+  }
+
+  if (!gl) {
+    useCanvas()
+  } else {
+    canvas.dataset.mode = 'webgl'
+    const gpu = webGL(canvas, makeFaces(), gl, (maps, shadow, paintShadow) => {
+      if (!fallback || gl.isContextLost()) return
+      const faces = makeFaces()
+      for (const [index, map] of maps.entries()) {
+        map.image = faces[index]
+        map.needsUpdate = true
+      }
+      shadow.image = paintShadow()
+      shadow.needsUpdate = true
+      fallback.replaceWith(canvas)
+      fallback = null
+      draw = gpu
+      refresh()
+    })
+    draw = gpu
+    canvas.addEventListener('webglcontextlost', (event) => {
+      event.preventDefault()
+      useCanvas()
+      refresh()
+    })
+    if (gl.isContextLost()) useCanvas()
+  }
+  return (items) => draw(items)
+}
+
 export function createBoard(stage, onPick, onBlocked) {
   const canvas = stage.querySelector('canvas')
   const targets = stage.querySelector('.targets')
-  const faces = [...fruitNames.map((_, f) => paintFace(f)), paintLeaves()]
-  const gl = canvas.getContext('webgl2', { alpha: true, antialias: true })
-  canvas.dataset.mode = gl ? 'webgl' : 'canvas'
-  const draw = gl ? webGL(canvas, faces, gl) : flat(canvas, faces)
+  const makeFaces = () => [...fruitNames.map((_, f) => paintFace(f)), paintLeaves()]
+  const draw = createBoardPainter(canvas, makeFaces, webGL, flat, refresh)
   let items = [],
     frame,
     hover = -1,

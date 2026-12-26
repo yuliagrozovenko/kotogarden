@@ -13,10 +13,11 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'dist/android'
 BASE = 'ru.yuliagrozovenko.kotogarden'
 VERSION = json.loads((ROOT / 'package.json').read_text('utf-8'))['version']
-CODE = 10800
+CODE = 10801
 SDK = Path(os.environ.get('ANDROID_HOME') or os.environ['ANDROID_SDK_ROOT'])
 JAR = SDK / 'platforms/android-36/android.jar'
-os.environ['PATH'] = str(SDK / 'build-tools/36.0.0') + os.pathsep + os.environ['PATH']
+TOOLS = SDK / 'build-tools/36.0.0'
+os.environ['PATH'] = str(TOOLS) + os.pathsep + os.environ['PATH']
 
 
 def check(value, error):
@@ -25,7 +26,14 @@ def check(value, error):
 
 
 def run(*args, **kwargs):
-    return subprocess.run(args, check=True, text=True, stdout=subprocess.PIPE, **kwargs).stdout
+    # Windows ships D8 and apksigner as batch launchers. Run the same JARs
+    # directly so paths with spaces never go through command-line parsing.
+    if os.name == 'nt':
+        if args[0] == 'd8':
+            args = ('java', '-cp', TOOLS / 'lib/d8.jar', 'com.android.tools.r8.D8', *args[1:])
+        elif args[0] == 'apksigner':
+            args = ('java', '-jar', TOOLS / 'lib/apksigner.jar', *args[1:])
+    return subprocess.run(args, check=True, encoding='utf-8', stdout=subprocess.PIPE, **kwargs).stdout
 
 
 def compile_java(tmp):
