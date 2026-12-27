@@ -1,0 +1,14 @@
+{
+  "repo": "yuliagrozovenko/kotogarden",
+  "base": "main",
+  "game": "kotogarden",
+  "inputs": {
+    "web": "release/web.zip",
+    "site": "release/site.zip",
+    "yandex": "release/yandex-ads.zip",
+    "vk": "release/vk.zip"
+  },
+  "pending": [
+    "rustore"
+  ]
+}

@@ -1,0 +1,56 @@
+name: XsenPlay candidate
+on:
+  push:
+    branches: ['main', 'ci/xsenplay-candidate-*']
+    tags: ['xsenplay-v*']
+  pull_request:
+    branches: ['main']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xsenplay-candidate-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  build:
+    if: github.repository == 'yuliagrozovenko/kotogarden' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CI: 'true'
+      CHROMIUM: /usr/bin/google-chrome
+      NEW_TAG: ${{ github.event.created }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: ${{ github.ref_type == 'tag' && '0' || '1' }}
+          persist-credentials: false
+      - name: Check revision and version
+        run: python3 -I -B .github/xsenplay/stage.py check
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Test and rebuild native channels
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run check:release
+          npm run verify
+          npm run smoke:recovery
+          git diff --exit-code HEAD -- .github README.md package.json package-lock.json release/
+      - name: Validate and collect only client files
+        run: python3 -I -B .github/xsenplay/stage.py collect --out "$RUNNER_TEMP/candidate"
+      - name: Keep a reviewable candidate
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: xsenplay-kotogarden-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate/
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
