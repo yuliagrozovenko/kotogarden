@@ -9,6 +9,8 @@
     "vk": "release/vk.zip"
   },
   "pending": [
+    "xsenplay-integration",
+    "staging",
     "rustore"
   ]
 }

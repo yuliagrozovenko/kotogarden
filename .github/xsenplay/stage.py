@@ -103,7 +103,7 @@ def collect(out, meta):
             hashes = dict(line.split('  ',1)[::-1] for line in Path('release/SHA256SUMS.txt').read_text().splitlines())
             check(hashes[src.name] == files[dest.name], 'Native checksum mismatch')
     check('web.zip' in files, 'Missing web input')
-    manifest = dict(meta, files=files, pending=CONFIG['pending'])
+    manifest = dict(meta, files=files, sources=CONFIG['inputs'], pending=CONFIG['pending'])
     (out/'candidate.json').write_text(json.dumps(manifest, indent=2,ensure_ascii=False)+'\n','utf8')
     print(json.dumps(manifest, ensure_ascii=False))
 
