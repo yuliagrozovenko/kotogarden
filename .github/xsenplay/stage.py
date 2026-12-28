@@ -30,9 +30,12 @@ def source(event):
     check(os.environ['GITHUB_REPOSITORY'] == CONFIG['repo'], 'Repository mismatch')
     check(sha == os.environ['GITHUB_SHA'] and re.fullmatch('[0-9a-f]{40}', sha), 'Checkout mismatch')
     tag = None
+    if event == 'release':
+        for part, expected in {'server': '7bb552473e57a6ce45ed48c8d57adc30df2da9ec'}.items():
+            check(git('rev-parse', 'HEAD:' + part) == expected, 'Server contract changed, review before deployment')
     if os.environ['GITHUB_REF_TYPE'] == 'tag':
         tag = os.environ['GITHUB_REF_NAME']
-        check(event == 'push' and os.environ.get('NEW_TAG') == 'true', 'Expected a new push tag')
+        check(event == 'release' or (event == 'push' and os.environ.get('NEW_TAG') == 'true'), 'Expected a new push tag')
         check(tag == 'xsenplay-v' + version(), 'Package and tag versions differ')
         check(CONFIG['base'] == 'main', 'Integrate release sources into main first')
         check(git('rev-parse', 'refs/remotes/origin/main') == sha, 'Only current main can be tagged')
