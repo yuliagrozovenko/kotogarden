@@ -108,8 +108,12 @@ function tick(stop = false) {
   if (expired() && !modal.open) timeUp()
 }
 setInterval(() => tick(), 200)
-window.addEventListener('pagehide', () => tick(true))
-window.addEventListener('pageshow', () => sync())
+// Возврат из истории и видимость вкладки меняются независимо.
+window.addEventListener('pagehide', () => pause('page', true))
+window.addEventListener('pageshow', () => {
+  pause('visibility', document.hidden)
+  pause('page', false)
+})
 
 function sync() {
   if (!save) return

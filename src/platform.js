@@ -158,8 +158,14 @@ export async function yandex(window, paid, pause) {
 
 export async function vk(bridge, query, pause) {
   const platform = basic()
-  // При запуске событие с границами окна может прийти до ответа на Init.
-  function onInsets({ detail }) {
+  // Скрытие и границы могут прийти до ответа на Init.
+  let hidden = false
+  function onEvent({ detail }) {
+    if (!detail) return
+    if (detail.type === 'VKWebAppViewHide' || detail.type === 'VKWebAppViewRestore') {
+      hidden = detail.type === 'VKWebAppViewHide'
+      pause('sdk', hidden)
+    }
     if (
       (detail.type === 'VKWebAppUpdateConfig' || detail.type === 'VKWebAppUpdateInsets') &&
       detail.data?.insets
@@ -170,11 +176,12 @@ export async function vk(bridge, query, pause) {
           document.documentElement.style.setProperty('--inset-' + k, n + 'px')
       }
   }
-  bridge.subscribe(onInsets)
+  bridge.subscribe(onEvent)
   try {
     await limit(bridge.send('VKWebAppInit'))
   } catch (error) {
-    bridge.unsubscribe(onInsets)
+    bridge.unsubscribe?.(onEvent)
+    if (hidden) pause('sdk', false)
     throw error
   }
   const serverMode = import.meta.env?.MODE === 'vk-paid' || import.meta.env?.MODE === 'ok'
@@ -214,10 +221,6 @@ export async function vk(bridge, query, pause) {
     platform.authorized = true
     return true
   }
-  bridge.subscribe(({ detail }) => {
-    if (detail.type === 'VKWebAppViewHide') pause('sdk', true)
-    if (detail.type === 'VKWebAppViewRestore') pause('sdk', false)
-  })
   async function cloud() {
     const { keys } = await limit(bridge.send('VKWebAppStorageGet', { keys: [key, legacyKey] }))
     progress(
