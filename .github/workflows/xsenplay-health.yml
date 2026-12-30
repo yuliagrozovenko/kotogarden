@@ -2,6 +2,10 @@
 name: XsenPlay HTTPS
 on:
   workflow_call:
+    inputs:
+      retry_drill:
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions: {}
@@ -14,6 +18,7 @@ jobs:
     permissions: {}
     env:
       XSEN_HEALTH_ATTEMPT: '1'
+      XSEN_KOTOGARDEN_DRILL: ${{ inputs.retry_drill && 'yes' || 'no' }}
     outputs:
       retry: ${{ steps.probe.outputs.retry }}
     steps: &checks
@@ -229,6 +234,10 @@ jobs:
 
 
           def check(key):
+              if (key == 'kotogarden' and os.getenv('XSEN_KOTOGARDEN_DRILL') == 'yes'
+                      and os.getenv('XSEN_HEALTH_ATTEMPT') == '1'):
+                  print('Controlled retry drill: simulated Kotogarden request timeout', flush=True)
+                  raise TimeoutError
               if key == 'guest':
                   result = json.loads(fetch(SITE + '/xp-api/me', 'json'))
                   require(isinstance(result, dict) and result.get('account', False) is None, 'guest identity')
