@@ -9,11 +9,6 @@ on:
     types: [published]
   workflow_dispatch:
     inputs:
-      retry_drill:
-        description: 'Разовая проверка повтора HTTPS после выпуска Котосада'
-        type: boolean
-        required: false
-        default: false
       approved_sha:
         description: 'Полный SHA из успешной репетиции на main. Обязателен для publish.'
         type: string
@@ -986,7 +981,3 @@ jobs:
       needs.delivery_last.outputs.confirmed == 'true')
     permissions: {}
     uses: ./.github/workflows/xsenplay-health.yml
-    with:
-      retry_drill: >-
-        ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'publish' &&
-        inputs.retry_drill && github.run_attempt == '1' && inputs.approved_sha == github.sha }}
