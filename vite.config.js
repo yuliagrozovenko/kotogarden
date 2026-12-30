@@ -8,6 +8,9 @@ export default defineConfig(({ mode }) => ({
     {
       name: 'yandex-sdk',
       transformIndexHtml(html) {
+        if (mode === 'production' || mode === 'site') {
+          html = html.replace('<head>', '<head>\n    <meta name="format-detection" content="telephone=no" />')
+        }
         return html.replace(
           '<!-- platform -->',
           mode.startsWith('yandex') ? '<script src="/sdk.js"></script>' : ''
