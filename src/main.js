@@ -366,6 +366,11 @@ function update(animate = false) {
   hint(r, found)
   // У лотка меняются отдельные ячейки. Не пересоздаём соседние плоды при каждом нажатии.
   const tray = $('tray')
+  const space = 'Лоток — свободно ' + Math.max(0, capacity() - r.tray.length) + ' из ' + capacity()
+  if (tray.getAttribute('aria-label') !== space) {
+    tray.setAttribute('aria-label', space)
+    tray.title = space
+  }
   const visible = slotCount + Number(!!sdk.golden)
   if (tray.childElementCount !== visible || tray.dataset.capacity !== String(capacity())) {
     tray.dataset.capacity = String(capacity())
@@ -376,7 +381,8 @@ function update(animate = false) {
       slot.className = 'slot sealed'
       const level = slotMilestones[i - 5] + 1
       slot.innerHTML = icon('padlock') + '<b>Ур. ' + level + '</b>'
-      slot.setAttribute('aria-label', 'Место ' + (i + 1) + ' · с уровня ' + level + ' или за монеты')
+      slot.title = 'Место ' + (i + 1) + ' · с уровня ' + level + ' или за монеты'
+      slot.setAttribute('aria-label', slot.title)
       slot.onclick = () => slotOffer(i + 1)
       tray.append(slot)
     }
